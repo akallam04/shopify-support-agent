@@ -94,10 +94,9 @@ function tapYes(card, onDone) {
 }
 
 function trailScene(at, ask, yes) {
-  if (!trail) return;
-  if (at === 0 || at === 2) trail.sending();
-  else if (at === 1) trail.play(ask.response, "Tour replay");
-  else if (at === 3) trail.play(yes.response, "Tour replay");
+  if (at === 0 || at === 2) insideSending();
+  else if (at === 1) insideShow(ask.response, "Tour replay");
+  else if (at === 3) insideShow(yes.response, "Tour replay");
 }
 
 function renderScene(at, animate, prev) {
@@ -114,7 +113,7 @@ function renderScene(at, animate, prev) {
   const asked = add(userBubble(ask.user), 0);
   if (at === 0) return scrollToShow(asked, "top");
   const card = replayCard(ask.response.pending);
-  const cardMsg = add(el("div", { class: "msg msg--agent msg--card" }, card), 1);
+  const cardMsg = add(el("div", { class: "msg msg--agent msg--card msg--first" }, card), 1);
   if (at === 1) {
     mark([asked, cardMsg], [cardMsg]);
     return scrollToShow(cardMsg, "bottom");
@@ -132,7 +131,7 @@ function renderScene(at, animate, prev) {
     return scrollToShow([card, yesSaid()], "bottom");
   }
   const said = yesSaid();
-  const outcome = add(el("div", { class: "msg msg--agent msg--card" }, buildOutcome("done", cleanText(yes.response.response).clean)), 3);
+  const outcome = add(el("div", { class: "msg msg--agent msg--card msg--first" }, buildOutcome("done", cleanText(yes.response.response).clean)), 3);
   if (at === 3) {
     mark([asked, cardMsg, said, outcome], [outcome]);
     return scrollToShow(outcome, "top");
@@ -260,7 +259,7 @@ function stopTour({ welcome = true } = {}) {
 function tourFailed() {
   const retry = el("button", { class: "btn btn--primary", type: "button", text: "Try again" });
   const exit = el("button", { class: "btn btn--quiet", type: "button", text: "Exit tour" });
-  retry.addEventListener("click", startTour);
+  retry.addEventListener("click", () => startTour());
   exit.addEventListener("click", () => stopTour());
   const panel = el("div", { class: "tour-panel", id: "tourPanel", role: "alert" }, [
     el("p", { class: "tour-panel__title", text: "The tour didn't load." }),
@@ -271,9 +270,8 @@ function tourFailed() {
   formEl.before(panel);
 }
 
-async function startTour() {
-  if (!chatEl.classList.contains("is-open")) openChat({ focus: false });
-  expandChat();
+async function startTour(from = null) {
+  if (!chatEl.classList.contains("is-open")) openChat({ focus: false, from });
   stopTour({ welcome: false });
   tour = { at: -1, playing: !REDUCED_MOTION.matches, timer: null, anim: null, remaining: 0, startedAt: 0 };
   trailUsed = true;
@@ -300,9 +298,10 @@ async function startTour() {
 document.addEventListener(
   "click",
   (e) => {
-    if (e.target.closest("[data-tour]")) {
+    const starter = e.target.closest("[data-tour]");
+    if (starter) {
       e.preventDefault();
-      startTour();
+      startTour(starter);
       return;
     }
     if (tour && e.target.closest("#close")) stopTour();
@@ -316,6 +315,7 @@ document.addEventListener(
   (e) => {
     if (!tour || !tour.ui?.steps) return;
     if (e.key === "Escape") {
+      e.preventDefault();
       e.stopImmediatePropagation();
       stopTour();
     } else if (e.key === "ArrowRight" && !e.target.closest("input, textarea")) go(tour.at + 1);

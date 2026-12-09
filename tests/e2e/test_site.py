@@ -14,6 +14,10 @@ expect = playwright.expect
 FRONTEND = Path("frontend")
 FIXTURES = json.loads(Path("tests/e2e/fixtures.json").read_text())
 CANCEL = "Please cancel order #1023. My email is maya.thompson@example.com. I ordered it by mistake."
+TRACK = "Where is my order #1001? My email is maya.thompson@example.com"
+LOOKUP_OPEN = "Where is my order #1023? My email is maya.thompson@example.com"
+PRODUCT = "I need a tent and a sleeping bag for a cold weekend trip. What do you have?"
+TABLET = {"width": 768, "height": 1024}
 HEALTH = {"status": "ok", "release": "e2e"}
 DESKTOP = {"width": 1280, "height": 800}
 PHONE = {"viewport": {"width": 375, "height": 812}, "is_mobile": True, "has_touch": True}
@@ -32,6 +36,13 @@ def site() -> Iterator[str]:
     thread.start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def close_pages(browser: Any) -> Iterator[None]:
+    yield
+    for context in browser.contexts:
+        context.close()
 
 
 def recorded(messages: list[dict[str, str]]) -> dict[str, Any]:
@@ -60,10 +71,20 @@ def load(browser: Any, site: str, held: list | None = None, sent: list | None = 
     return page
 
 
-def open_page(browser: Any, site: str, held: list | None = None, **context: Any) -> Any:
-    page = load(browser, site, held=held, **context)
+def open_page(browser: Any, site: str, held: list | None = None, sent: list | None = None, **context: Any) -> Any:
+    page = load(browser, site, held=held, sent=sent, **context)
+    page.click("#launcher")
     expect(page.locator("#welcome")).to_be_visible()
     return page
+
+
+def start_tour(page: Any) -> None:
+    page.locator(".hero__tour").click()
+
+
+def ask(page: Any, text: str) -> None:
+    page.fill("#input", text)
+    page.press("#input", "Enter")
 
 
 def starter(page: Any, label: str) -> None:
@@ -132,57 +153,222 @@ def test_the_phone_layout_fills_the_screen_without_sideways_scrolling(browser: A
     assert page.evaluate("document.querySelector('#log').scrollWidth <= document.querySelector('#log').clientWidth")
 
 
-def test_the_assistant_opens_beside_the_store_on_desktop_without_taking_focus(browser: Any, site: str) -> None:
+@pytest.mark.parametrize("context", [{"viewport": DESKTOP}, PHONE], ids=["desktop", "phone"])
+def test_nothing_opens_or_sends_on_load(browser: Any, site: str, context: dict) -> None:
     sent: list = []
-    page = load(browser, site, sent=sent, viewport=DESKTOP)
-    expect(page.locator("#chat.is-open")).to_be_visible()
-    expect(page.locator("#welcome")).to_contain_text("Show me in 60 seconds")
-    expect(page.locator("body")).to_have_class("chat-docked")
-    page.wait_for_timeout(600)
-    store = page.locator("#main").bounding_box()
-    chat = page.locator("#chat").bounding_box()
-    assert store["x"] + store["width"] <= chat["x"]
-    assert page.evaluate("document.documentElement.scrollWidth") <= DESKTOP["width"]
+    page = load(browser, site, sent=sent, **context)
+    page.wait_for_timeout(800)
+    expect(page.locator("#chat[open]")).to_have_count(0)
+    expect(page.locator("#askInput")).to_be_visible()
+    expect(page.locator(".ask-chip")).to_have_count(4)
     assert page.evaluate("document.activeElement === document.body")
+    assert page.evaluate("document.documentElement.scrollWidth") <= page.viewport_size["width"]
     assert sent == []
 
 
-def test_the_phone_card_shows_the_greeting_and_three_scenarios_and_fills_the_screen_when_tapped(browser: Any, site: str) -> None:
-    page = load(browser, site, **PHONE)
-    chat = page.locator("#chat.is-open.is-peek")
-    expect(chat).to_be_visible()
-    expect(page.locator(".starter:visible")).to_have_count(3)
-    expect(page.locator(".tour-btn")).to_be_visible()
-    page.wait_for_timeout(600)
-    assert chat.bounding_box()["height"] <= 812 * 0.6
-    assert "chat-locked" not in (page.locator("body").get_attribute("class") or "")
-    assert page.evaluate("document.activeElement === document.body")
-    page.locator("#welcome h3").tap()
-    expect(page.locator("#chat.is-peek")).to_have_count(0)
-    assert page.evaluate("getComputedStyle(document.querySelector('#chat')).opacity") == "1"
-    expect(page.locator("#input")).to_be_visible()
-    page.wait_for_function("document.querySelector('#chat').getBoundingClientRect().height === innerHeight")
-    expect(page.locator("body")).to_have_class("chat-locked")
+def test_the_hero_box_opens_the_console_and_sends(browser: Any, site: str) -> None:
+    sent: list = []
+    page = load(browser, site, sent=sent, viewport=DESKTOP)
+    page.fill("#askInput", TRACK)
+    page.press("#askInput", "Enter")
+    expect(page.locator("#chat[open]")).to_be_visible()
+    expect(page.locator(".msg--user .bubble")).to_have_text(TRACK)
+    expect(page.locator(".order-card")).to_be_visible()
+    assert len(sent) == 1 and sent[0]["messages"][-1]["content"] == TRACK
+    box = page.locator("#chat").bounding_box()
+    assert box["width"] == DESKTOP["width"] and box["height"] == DESKTOP["height"]
+    assert page.evaluate("(() => { document.getElementById('askInput').focus(); return document.activeElement.id; })()") != "askInput"
+    page.keyboard.press("Escape")
+    expect(page.locator("#chat[open]")).to_have_count(0)
+    assert page.evaluate("document.activeElement.id") == "askInput"
+    expect(page.locator("#askInput")).to_have_value("")
 
 
-def test_closing_keeps_it_closed_for_the_visit_and_a_new_visit_opens_it_again(browser: Any, site: str) -> None:
-    page = open_page(browser, site, viewport=DESKTOP)
-    page.click("#close")
-    expect(page.locator("#chat.is-open")).to_have_count(0)
-    expect(page.locator("#launcher")).to_have_attribute("aria-expanded", "false")
-    page.reload()
-    page.wait_for_timeout(600)
-    expect(page.locator("#chat.is-open")).to_have_count(0)
+def test_the_hero_chips_open_the_console_and_send_their_question(browser: Any, site: str) -> None:
+    sent: list = []
+    page = load(browser, site, sent=sent, viewport=DESKTOP)
+    page.locator(".ask-chip", has_text="Cancel order #1023").click()
+    expect(page.locator(".confirm").first).to_contain_text("Cancel order #1023")
+    assert [m["content"] for m in sent[0]["messages"]] == [CANCEL]
+
+
+def test_the_header_button_opens_the_console_and_escape_returns_focus(browser: Any, site: str) -> None:
+    sent: list = []
+    page = load(browser, site, sent=sent, viewport=DESKTOP)
     page.click("#launcher")
-    expect(page.locator("#welcome")).to_be_visible()
-    fresh = load(browser, site, viewport=DESKTOP)
-    expect(fresh.locator("#chat.is-open")).to_be_visible()
+    expect(page.locator("#chat[open] #welcome")).to_be_visible()
+    assert page.evaluate("document.activeElement.id") == "input"
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.querySelector('#chat').contains(document.activeElement)")
+    page.keyboard.press("Escape")
+    expect(page.locator("#chat[open]")).to_have_count(0)
+    assert page.evaluate("document.activeElement.id") == "launcher"
+    assert page.evaluate("(() => { document.getElementById('askInput').focus(); return document.activeElement.id; })()") == "askInput"
+    page.click("#launcher")
+    page.click("#close")
+    expect(page.locator("#chat[open]")).to_have_count(0)
+    assert page.evaluate("document.activeElement.id") == "launcher"
+    assert sent == []
 
 
-def test_reduced_motion_opens_the_assistant_without_the_slide(browser: Any, site: str) -> None:
+def test_a_scenario_card_opens_the_console_and_closing_returns_to_it(browser: Any, site: str) -> None:
+    page = load(browser, site, viewport=DESKTOP)
+    card = page.locator(".scenario", has_text="Track an order")
+    card.click()
+    expect(page.locator(".order-card")).to_be_visible()
+    page.click("#close")
+    assert page.evaluate("document.activeElement.classList.contains('scenario')")
+    expect(page.locator(":focus")).to_contain_text("Track an order")
+
+
+def test_closing_and_reopening_keeps_the_conversation(browser: Any, site: str) -> None:
+    page = open_page(browser, site, viewport=DESKTOP)
+    starter(page, "Track an order")
+    expect(page.locator(".order-card")).to_be_visible()
+    page.click("#close")
+    page.click("#launcher")
+    expect(page.locator(".msg--user .bubble")).to_have_text(TRACK)
+    expect(page.locator(".order-card")).to_be_visible()
+
+
+def test_reduced_motion_opens_the_console_without_the_morph_or_the_slide(browser: Any, site: str) -> None:
     page = load(browser, site, viewport=DESKTOP, reduced_motion="reduce")
-    expect(page.locator("#chat.is-open")).to_be_visible()
+    page.fill("#askInput", TRACK)
+    page.press("#askInput", "Enter")
+    expect(page.locator("#chat[open]")).to_be_visible()
+    assert page.evaluate("document.documentElement.classList.contains('is-morphing')") is False
     assert page.evaluate("getComputedStyle(document.querySelector('#chat')).animationName") == "none"
+    assert page.evaluate("getComputedStyle(document.querySelector('.ask'), '::after').animationName") == "none"
+
+
+def test_the_order_card_for_1001_shows_the_items_and_the_timeline(browser: Any, site: str) -> None:
+    page = open_page(browser, site, viewport=DESKTOP)
+    starter(page, "Track an order")
+    card = page.locator(".order-card")
+    expect(card.locator(".order-card__title")).to_have_text("Order #1001")
+    expect(card.locator(".pill")).to_have_text("Shipped")
+    expect(card.locator(".order-items__name")).to_have_text(["Stormline Rain Jacket", "Wander Insulated Bottle 32oz"])
+    expect(card.locator(".order-items__meta")).to_have_text(["M, qty 1", "Slate, qty 1"])
+    expect(card.locator(".order-steps__name")).to_have_text(["Placed", "Shipped", "Delivered"])
+    expect(card.locator('.order-steps__step[aria-current="step"]')).to_contain_text("Shipped")
+    expect(card.locator(".order-steps__step.is-done")).to_have_count(2)
+    expect(card.locator(".order-card__total strong")).to_have_text("219.94 USD")
+    expect(card.locator(".order-card__track")).to_have_attribute("href", re.compile("1Z999AA10123456784"))
+    expect(card.locator(".thumb svg")).to_have_count(2)
+
+
+def suggested(page: Any) -> list[str]:
+    expect(page.locator("#actions")).to_be_visible()
+    return page.locator("#actions .chip-btn").all_inner_texts()
+
+
+def test_quick_replies_follow_the_order_eligibility(browser: Any, site: str) -> None:
+    sent: list = []
+    page = open_page(browser, site, sent=sent, viewport=DESKTOP)
+    ask(page, LOOKUP_OPEN)
+    expect(page.locator(".order-card .pill")).to_have_text("Not shipped yet")
+    labels = suggested(page)
+    assert labels[:2] == ["Cancel it", "Change the address"]
+    assert not [label for label in labels if label.startswith("Return")]
+    assert labels[-1] == "More things to try"
+    page.click("#restart")
+    ask(page, TRACK)
+    expect(page.locator(".order-card .pill")).to_have_text("Shipped")
+    labels = suggested(page)
+    assert "Cancel it" not in labels and "Change the address" not in labels
+    assert not [label for label in labels if label.startswith("Return")]
+    assert len(labels) == len(set(labels)) == 4
+    page.locator("#actions .chip-btn", has_text="Track another order").click()
+    expect(page.locator("#input")).to_have_value("Where is my order #")
+    assert len(sent) == 2
+
+
+def test_a_quick_reply_sends_the_change_with_the_email_from_the_chat(browser: Any, site: str) -> None:
+    held: list = []
+    page = load(browser, site, held=held, viewport=DESKTOP)
+    page.click("#launcher")
+    ask(page, LOOKUP_OPEN)
+    route = held.pop()
+    route.fulfill(json=recorded(route.request.post_data_json["messages"]))
+    page.locator("#actions .chip-btn", has_text="Cancel it").click()
+    expect(page.locator(".msg--user .bubble").last).to_have_text("Please cancel order #1023. My email is maya.thompson@example.com.")
+    assert held[-1].request.post_data_json["messages"][-1]["content"] == "Please cancel order #1023. My email is maya.thompson@example.com."
+
+
+def test_product_answers_show_cards_that_add_to_the_cart(browser: Any, site: str) -> None:
+    page = open_page(browser, site, viewport=DESKTOP)
+    ask(page, PRODUCT)
+    cards = page.locator(".product-card")
+    expect(cards).to_have_count(2)
+    expect(cards.locator(".product-card__name")).to_have_text(["Ember 750 Sleeping Bag", "Summit Ridge 2-Person Tent"])
+    expect(cards.locator(".product-card__price")).to_have_text(["$249.99", "$289.99"])
+    page.get_by_role("button", name="Add Ember 750 Sleeping Bag to cart").click()
+    expect(cards.first.locator(".product-card__add")).to_have_text("Added, 3 in cart")
+    expect(page.locator("#cartCount")).to_have_text("3")
+    expect(page.locator("#chatNote")).to_contain_text("Ember 750 Sleeping Bag added to your cart")
+    labels = suggested(page)
+    assert "What is the return policy?" in labels and len(labels) == len(set(labels))
+
+
+def test_the_agent_panel_shows_the_gate_waiting_and_what_happened_to_the_order(browser: Any, site: str) -> None:
+    page = open_page(browser, site, viewport=DESKTOP, reduced_motion="reduce")
+    panel = page.locator("#agentPanel")
+    expect(panel).to_be_visible()
+    expect(page.locator("#agentOrder")).to_contain_text("No order yet")
+    starter(page, "Cancel an order")
+    expect(page.locator(".confirm").first).to_be_visible()
+    expect(panel.locator('.trail__plate[data-node="gate"]')).to_have_attribute("data-state", "wait")
+    gate = page.locator('#agentSteps .tl[data-step="gate"]')
+    expect(gate).to_have_class(re.compile("is-wait"))
+    expect(gate.locator(".tl__note")).to_have_text("waiting for your yes")
+    expect(page.locator("#agentSteps .tl__calls .call").first).to_contain_text("get_order_status")
+    expect(page.locator("#agentSteps .timeline__totals")).to_contain_text("model cost")
+    expect(page.locator("#agentOrder .agent-order__change")).to_have_text(re.compile("^Waiting for your yes"))
+    expect(page.locator("#agentOrder .pill")).to_have_text("Not shipped yet")
+    page.locator(".confirm").first.get_by_role("button", name="No, keep it").click()
+    expect(page.locator("#agentOrder .agent-order__change")).to_have_text("You said no, so nothing changed.")
+    page.click("#restart")
+    expect(page.locator("#agentOrder")).to_contain_text("No order yet")
+    assert panel.locator("[data-state]").count() == 0
+
+
+def test_the_tablet_drawer_opens_from_see_inside_and_escape_closes_it_first(browser: Any, site: str) -> None:
+    page = open_page(browser, site, viewport=TABLET, reduced_motion="reduce")
+    expect(page.locator("#agentPanel")).to_be_hidden()
+    starter(page, "Cancel an order")
+    see = page.locator("#seeInside")
+    expect(see).to_contain_text("Gate: waiting for your yes")
+    see.click()
+    expect(page.locator("#agentPanel")).to_be_visible()
+    expect(see).to_have_attribute("aria-expanded", "true")
+    box = page.locator("#agentPanel").bounding_box()
+    assert box["x"] + box["width"] <= TABLET["width"] + 1 and box["x"] >= 0
+    assert page.evaluate("document.activeElement.id") == "insideClose"
+    page.keyboard.press("Escape")
+    expect(page.locator("#agentPanel")).to_be_hidden()
+    expect(page.locator("#chat[open]")).to_be_visible()
+    assert page.evaluate("document.activeElement.id") == "seeInside"
+    assert page.evaluate("document.documentElement.scrollWidth") <= TABLET["width"]
+
+
+def test_the_phone_live_strip_opens_the_map_in_a_sheet(browser: Any, site: str) -> None:
+    page = open_page(browser, site, reduced_motion="reduce", **PHONE)
+    strip = page.locator("#strip")
+    expect(strip).to_be_visible()
+    expect(page.locator("#seeInside")).to_be_hidden()
+    starter(page, "Cancel an order")
+    expect(strip).to_contain_text("Gate: waiting for your yes")
+    strip.tap()
+    sheet = page.locator("#agentPanel")
+    expect(sheet).to_be_visible()
+    expect(sheet.locator(".trail__svg")).to_have_class(re.compile("is-tall"))
+    expect(sheet.locator('.trail__plate[data-node="gate"]')).to_have_attribute("data-state", "wait")
+    box = sheet.bounding_box()
+    assert box["y"] > 0 and abs(box["y"] + box["height"] - 812) <= 1 and box["width"] == 375
+    page.locator("#insideClose").tap()
+    expect(sheet).to_be_hidden()
+    expect(page.locator("#chat[open]")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 375
 
 
 JARGON = ("gate", "policy", "tool", "trace", "verify", "pending", "intent", "sandbox")
@@ -195,7 +381,7 @@ def panel_copy(page: Any) -> str:
 def test_the_tour_tells_the_story_in_five_plain_steps_without_sending_anything(browser: Any, site: str) -> None:
     sent: list = []
     page = load(browser, site, sent=sent, viewport=DESKTOP, reduced_motion="reduce")
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     count, nxt = page.locator(".tour-panel__count"), page.locator(".tour-panel__next")
     expect(page.locator(".tour-label")).to_have_text("Replay of a real conversation in the demo store")
     expect(count).to_have_text("1 of 5")
@@ -207,6 +393,9 @@ def test_the_tour_tells_the_story_in_five_plain_steps_without_sending_anything(b
     expect(count).to_have_text("2 of 5")
     expect(page.locator(".confirm")).to_be_visible()
     expect(page.locator(".confirm__actions button:disabled")).to_have_count(0)
+    expect(page.locator("#agentTrail [data-trail-tag]")).to_have_text("Tour replay")
+    expect(page.locator('#agentTrail .trail__plate[data-node="gate"]')).to_have_attribute("data-state", "wait")
+    expect(page.locator('#agentSteps .tl[data-step="gate"]')).to_have_class(re.compile("is-wait"))
     copy.append(panel_copy(page))
     nxt.click()
     expect(count).to_have_text("3 of 5")
@@ -248,7 +437,7 @@ def test_the_tour_plays_on_its_own_and_pause_holds_it(browser: Any, site: str) -
     page.clock.install()
     page.route("**/health", lambda route: route.fulfill(json=HEALTH))
     page.goto(site)
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     count = page.locator(".tour-panel__count")
     expect(count).to_have_text("1 of 5")
     page.clock.run_for(4600)
@@ -268,9 +457,8 @@ def test_the_tour_plays_on_its_own_and_pause_holds_it(browser: Any, site: str) -
 
 def test_the_tour_on_a_phone_fills_the_screen_with_the_panel_below_the_chat(browser: Any, site: str) -> None:
     page = load(browser, site, reduced_motion="reduce", **PHONE)
-    page.locator("#welcome .tour-btn").tap()
+    page.locator(".hero__tour").tap()
     expect(page.locator(".tour-panel__count")).to_have_text("1 of 5")
-    expect(page.locator("#chat.is-peek")).to_have_count(0)
     page.wait_for_function("document.querySelector('#chat').getBoundingClientRect().height === innerHeight")
     page.locator(".tour-panel__next").tap()
     expect(page.locator(".confirm")).to_be_visible()
@@ -286,12 +474,15 @@ def test_the_tour_on_a_phone_fills_the_screen_with_the_panel_below_the_chat(brow
 
 def test_escape_leaves_the_tour_and_keeps_the_chat_open(browser: Any, site: str) -> None:
     page = load(browser, site, viewport=DESKTOP, reduced_motion="reduce")
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     expect(page.locator(".tour-panel")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator(".tour-panel")).to_have_count(0)
     expect(page.locator("#chat.is-open")).to_be_visible()
     expect(page.locator("#welcome")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#chat[open]")).to_have_count(0)
+    assert page.evaluate("document.activeElement.classList.contains('hero__tour')")
 
 
 def test_an_unreachable_api_shows_a_retry_that_recovers(browser: Any, site: str) -> None:
@@ -302,6 +493,7 @@ def test_an_unreachable_api_shows_a_retry_that_recovers(browser: Any, site: str)
     expect(page.locator("#statusText")).to_have_text("Can't connect")
     expect(page.locator("#orders table")).to_be_visible()
     up.append(True)
+    page.click("#launcher")
     page.click("#statusRetry")
     expect(page.locator("#statusText")).to_have_text("Ready")
     expect(page.locator("#statusRetry")).to_be_hidden()
@@ -338,14 +530,14 @@ def expect_greeting(page: Any) -> None:
 
 def test_leaving_the_tour_with_exit_shows_the_greeting(browser: Any, site: str) -> None:
     page = load(browser, site, viewport=DESKTOP, reduced_motion="reduce")
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     page.locator(".tour-panel__exit").click()
     expect_greeting(page)
 
 
 def test_closing_the_chat_during_the_tour_reopens_on_the_greeting(browser: Any, site: str) -> None:
     page = load(browser, site, viewport=DESKTOP, reduced_motion="reduce")
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     expect(page.locator(".tour-panel")).to_be_visible()
     page.click("#close")
     page.click("#launcher")
@@ -363,7 +555,7 @@ def test_starting_over_shows_the_greeting(browser: Any, site: str) -> None:
 
 def test_closing_and_reopening_keeps_the_greeting(browser: Any, site: str) -> None:
     for context in ({"viewport": DESKTOP}, PHONE):
-        page = load(browser, site, **context)
+        page = open_page(browser, site, **context)
         page.click("#close")
         page.click("#launcher")
         expect_greeting(page)
@@ -374,6 +566,7 @@ def test_a_failed_health_check_still_shows_the_greeting(browser: Any, site: str)
     page.route("**/health", lambda route: route.abort())
     page.goto(site)
     expect(page.locator("#statusText")).to_have_text("Can't connect")
+    page.click("#launcher")
     expect_greeting(page)
     page.click("#close")
     page.click("#launcher")
@@ -386,7 +579,7 @@ def test_closing_while_the_tour_is_still_loading_reopens_on_the_greeting(browser
     page.route("**/health", lambda route: route.fulfill(json=HEALTH))
     page.route("**/data/tour.json", lambda route: held.append(route))
     page.goto(site)
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     page.wait_for_function("document.querySelector('#chat').classList.contains('is-touring')")
     page.click("#close")
     for route in held:
@@ -403,17 +596,18 @@ def test_a_slow_health_check_never_hides_the_greeting(browser: Any, site: str) -
     page.route("**/health", lambda route: held.append(route))
     page.goto(site)
     expect(page.locator("#statusText")).to_have_text("Waking up")
-    expect(page.locator("#welcome .starter").first).to_be_visible()
-    page.locator("#welcome h3").tap()
+    page.locator("#launcher").tap()
     expect_greeting(page)
+    expect(page.locator("#statusText")).to_have_text("Waking up")
 
 
-def test_a_scenario_button_during_the_tour_ends_it_and_sends_the_request(browser: Any, site: str) -> None:
+def test_a_scenario_button_after_the_tour_ends_it_and_sends_the_request(browser: Any, site: str) -> None:
     sent: list = []
     page = load(browser, site, sent=sent, viewport=DESKTOP, reduced_motion="reduce")
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     expect(page.locator(".tour-panel")).to_be_visible()
-    page.locator("[data-ask]").first.click()
+    page.click("#close")
+    page.locator(".scenario[data-ask]").first.click()
     expect(page.locator(".tour-panel")).to_have_count(0)
     expect(page.locator("#input")).to_be_enabled()
     expect(page.locator(".msg--user")).to_have_count(1)
@@ -426,7 +620,7 @@ FOCUS = [[".msg--user"], [".confirm__actions", ".confirm__hint"], [".msg--user"]
 @pytest.mark.parametrize("context", [{"viewport": DESKTOP}, PHONE, {"viewport": {"width": 320, "height": 568}, "is_mobile": True, "has_touch": True}], ids=["desktop", "phone", "small-phone"])
 def test_each_tour_step_shows_its_focus_fully_above_the_panel(browser: Any, site: str, context: dict) -> None:
     page = load(browser, site, reduced_motion="reduce", **context)
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     for step, selectors in enumerate(FOCUS):
         expect(page.locator(".tour-panel__count")).to_have_text(f"{step + 1} of 5")
         page.wait_for_timeout(150)
@@ -443,7 +637,7 @@ def test_each_tour_step_shows_its_focus_fully_above_the_panel(browser: Any, site
 @pytest.mark.parametrize("size", [(1440, 900), (1366, 768)], ids=["1440x900", "1366x768"])
 def test_the_whole_card_fits_during_the_tour_on_laptop_screens(browser: Any, site: str, size: tuple[int, int]) -> None:
     page = load(browser, site, viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce")
-    page.locator("#welcome .tour-btn").click()
+    start_tour(page)
     for step, selectors in ((2, [".confirm"]), (3, [".confirm", ".msg--user >> nth=-1"])):
         page.locator(".tour-panel__next").click()
         expect(page.locator(".tour-panel__count")).to_have_text(f"{step} of 5")
@@ -471,7 +665,11 @@ def test_a_confirmed_change_shows_in_the_test_orders_table_until_a_new_conversat
     confirm_return(page)
     expect(cell).to_have_text("Return requested in your demo copy")
     expect(cell).to_have_class("is-changed")
+    expect(page.locator("#agentOrder .agent-order__change")).to_have_text("Return requested in your demo copy")
+    expect(page.locator("#ordersBody tr.is-flash")).to_have_count(0)
+    page.click("#close")
     expect(page.locator("#ordersBody tr.is-flash")).to_have_count(1)
+    page.click("#launcher")
     page.click("#restart")
     expect(cell).to_have_text(original)
     expect(page.locator("#ordersBody td.is-changed")).to_have_count(0)
@@ -557,6 +755,7 @@ def test_the_map_lights_the_path_each_reply_took(browser: Any, site: str) -> Non
     expect(trail.locator('.trail__plate[data-node="gate"]')).to_have_attribute("data-state", "wait")
     expect(trail.locator("[data-trail-tag]")).to_have_text("Your last message")
     expect(trail.locator("[data-trail-line]")).to_have_text("The gate is holding this change until you say yes.")
+    expect(page.locator("#agentTrail [data-trail-line]")).to_have_text("The gate is holding this change until you say yes.")
     expect(trail.locator("[data-trail-detail]")).to_contain_text("Route 1.72s")
     page.locator(".confirm").first.get_by_role("button", name="No, keep it").click()
     expect(trail.locator("[data-trail-line]")).to_have_text("You said no, so nothing ran.")

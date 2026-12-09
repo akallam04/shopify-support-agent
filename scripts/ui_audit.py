@@ -3,11 +3,14 @@
     python -m scripts.ui_audit [--out audit-screenshots] [--widths 320 375] [--fail]
 
 Chat replies come from tests/e2e/fixtures.json, so nothing reaches the API. The sizes run from a
-320-pixel phone to 1366 by 768 and 1440 by 900 laptops. Writes one PNG per state and width, a contact
-sheet per state with every width side by side, and report.json with each problem found: sideways
-scroll, text outside its box, clipped text, overlapping chat parts, tables wider than their box, and
-a tour card that is not fully visible on a laptop. With --fail it exits with an error when any
-problem is found, which is how CI runs it.
+320-pixel phone to 1366 by 768 and 1440 by 900 laptops. The states cover the store, the assistant
+console with its agent panel (beside the chat on a laptop, a drawer on a tablet, and a strip that
+opens a sheet on a phone), the reply cards, errors, the tour, and the How it works page. Writes one
+PNG per state and width, a contact sheet per state with every width side by side, and report.json
+with each problem found: sideways scroll, text outside its box, clipped text, overlapping parts of
+the header, the chat or the agent panel, a panel that does not fit the screen, tables wider than
+their box, and a tour card that is not fully visible on a laptop. With --fail it exits with an error
+when any problem is found, which is how CI runs it.
 """
 
 import argparse
@@ -65,19 +68,26 @@ CHECK_JS = """
     const c = card.getBoundingClientRect(), l = document.querySelector("#log").getBoundingClientRect();
     if (c.top < l.top - 1 || c.bottom > l.bottom + 1) problems.push({ kind: "tour card not fully visible", detail: `card ${Math.round(c.top)} to ${Math.round(c.bottom)}, chat ${Math.round(l.top)} to ${Math.round(l.bottom)}` });
   }
-  const chat = document.querySelector("#chat.is-open");
-  if (chat) {
-    const parts = [...chat.children].filter((c) => c.checkVisibility()).map((c) => [name(c), c.getBoundingClientRect()]);
+  const overlaps = (parent) => {
+    if (!parent) return;
+    const parts = [...parent.children].filter((c) => c.checkVisibility() && !c.matches(".sr-only")).map((c) => [name(c), c.getBoundingClientRect()]);
     for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
       const [a, ra] = parts[i], [b, rb] = parts[j];
       const overlap = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
       if (overlap > 1 && Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 1) problems.push({ kind: "overlap", detail: `${a} and ${b} by ${Math.round(overlap)}px` });
     }
-    const launcher = document.querySelector("#launcher");
-    if (launcher.checkVisibility()) {
-      const l = launcher.getBoundingClientRect(), c = chat.getBoundingClientRect();
-      if (l.right > c.left && l.left < c.right && l.bottom > c.top && l.top < c.bottom) problems.push({ kind: "overlap", detail: "#launcher and #chat" });
+  };
+  const chat = document.querySelector("#chat[open]");
+  if (chat) {
+    for (const part of ["#chatMain", ".chat__head", "#agentPanel", ".agent__head"]) overlaps(chat.querySelector(part));
+    const panel = chat.querySelector("#agentPanel");
+    if (panel.checkVisibility({ visibilityProperty: true })) {
+      const r = panel.getBoundingClientRect();
+      if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > innerHeight + 1) problems.push({ kind: "panel outside the screen", detail: `${Math.round(r.left)},${Math.round(r.top)} to ${Math.round(r.right)},${Math.round(r.bottom)}` });
     }
+  } else {
+    overlaps(document.querySelector(".site-head .wrap"));
+    overlaps(document.querySelector(".site-nav"));
   }
   return problems;
 }
@@ -124,15 +134,36 @@ def open_page(browser: Browser, site: str, width: int, path: str = "/", health: 
     return page
 
 
-def expand(page: Page) -> None:
-    if page.locator("#chat.is-peek").count():
-        page.locator("#welcome h3").click()
-        page.wait_for_timeout(500)
+def open_console(page: Page) -> None:
+    if not page.locator("#chat[open]").count():
+        page.locator("#launcher").click()
+        page.locator("#welcome").wait_for()
+        page.wait_for_timeout(600)
 
 
 def starter(page: Page, label: str) -> None:
-    expand(page)
+    open_console(page)
     page.locator(".starter", has_text=label).first.click()
+
+
+def ask(page: Page, text: str) -> None:
+    open_console(page)
+    page.fill("#input", text)
+    page.press("#input", "Enter")
+    page.locator("#actions").wait_for()
+    page.wait_for_timeout(900)
+
+
+def look_inside(page: Page) -> bool:
+    for toggle in ("#strip", "#seeInside"):
+        if page.locator(toggle).is_visible():
+            page.locator(toggle).click()
+            page.locator("#agentPanel").wait_for()
+            page.wait_for_timeout(600)
+            return True
+    page.locator("#agentSteps").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    return False
 
 
 def show_in_log(page: Page, selector: str) -> None:
@@ -168,88 +199,110 @@ class Audit:
 
 def store_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page = open_page(browser, site, width)
-    audit.shot(page, "01-home-chat-opens", width)
-    page.locator("#close").click()
-    page.wait_for_timeout(300)
-    audit.shot(page, "02-chat-closed", width)
-    audit.shot(page, "03-store-full-page", width, full=True)
+    audit.shot(page, "01-home", width)
+    audit.shot(page, "02-store-full-page", width, full=True)
     if page.locator("#cartToggle").is_visible():
         page.locator("#cartToggle").click()
         page.wait_for_timeout(400)
-        audit.shot(page, "04-cart-open", width)
+        audit.shot(page, "03-cart-open", width)
+    page.context.close()
 
 
 def chat_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page = open_page(browser, site, width)
-    expand(page)
-    audit.shot(page, "05-chat-welcome", width)
+    open_console(page)
+    audit.shot(page, "04-console-welcome", width)
     starter(page, "Cancel an order")
     page.locator(".confirm").first.wait_for()
-    page.wait_for_timeout(700)
+    page.wait_for_timeout(900)
     show_in_log(page, ".msg--card")
-    audit.shot(page, "06-card-waiting-for-yes", width)
+    audit.shot(page, "05-card-waiting-for-yes", width)
+    opened = look_inside(page)
+    audit.shot(page, "06-agent-panel-gate-waiting", width)
+    if opened:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
     page.locator(".rail").last.click()
     page.wait_for_timeout(500)
     show_in_log(page, ".brain")
     audit.shot(page, "07-details-panel", width)
+    page.context.close()
     page = open_page(browser, site, width)
     starter(page, "Return an item")
     page.locator(".confirm").first.wait_for()
     page.locator(".confirm").first.get_by_role("button", name="Yes, go ahead").click()
     page.locator(".outcome--done").wait_for()
-    page.wait_for_timeout(800)
+    page.wait_for_timeout(900)
     show_in_log(page, ".outcome--done")
     audit.shot(page, "08-change-done", width)
+    page.context.close()
+
+
+def card_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
+    page = open_page(browser, site, width)
+    ask(page, "Where is my order #1001? My email is maya.thompson@example.com")
+    show_in_log(page, ".order-card")
+    audit.shot(page, "09-order-card", width)
+    page.locator("#restart").click()
+    ask(page, "I need a tent and a sleeping bag for a cold weekend trip. What do you have?")
+    show_in_log(page, ".product-cards")
+    audit.shot(page, "10-product-cards", width)
+    page.context.close()
 
 
 def error_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page = open_page(browser, site, width, health=False)
-    expand(page)
+    open_console(page)
     page.locator("#statusRetry").wait_for()
-    audit.shot(page, "09-api-unreachable", width)
+    audit.shot(page, "11-api-unreachable", width)
+    page.context.close()
     page = open_page(browser, site, width, chat_ok=False)
     starter(page, "Track an order")
     page.locator("#actions").wait_for(timeout=20000)
     page.wait_for_timeout(500)
-    audit.shot(page, "10-reply-failed", width)
+    audit.shot(page, "12-reply-failed", width)
+    page.context.close()
 
 
 def tour_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page = open_page(browser, site, width)
-    page.locator("#welcome .tour-btn").click()
+    page.locator(".hero__tour").click()
     page.locator(".tour-panel__play").wait_for()
     page.locator(".tour-panel__play").click()
     page.wait_for_timeout(700)
-    audit.shot(page, "11-tour-1", width)
+    audit.shot(page, "13-tour-1", width)
     nxt = page.locator(".tour-panel__next")
     nxt.click()
     page.wait_for_timeout(900)
-    audit.shot(page, "12-tour-2", width)
+    audit.shot(page, "14-tour-2", width)
     nxt.click()
     page.wait_for_timeout(800)
-    audit.shot(page, "13-tour-3-tapping-yes", width)
+    audit.shot(page, "15-tour-3-tapping-yes", width)
     page.wait_for_timeout(1500)
-    audit.shot(page, "14-tour-3", width)
+    audit.shot(page, "16-tour-3", width)
     nxt.click()
     page.wait_for_timeout(1000)
-    audit.shot(page, "15-tour-4", width)
+    audit.shot(page, "17-tour-4", width)
     nxt.click()
     page.wait_for_timeout(900)
-    audit.shot(page, "16-tour-5", width)
+    audit.shot(page, "18-tour-5", width)
+    page.context.close()
 
 
 def how_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page = open_page(browser, site, width, path="/how-it-works.html")
     page.wait_for_timeout(1500)
-    audit.shot(page, "17-how-it-works-top", width)
-    audit.shot(page, "18-how-it-works-full-page", width, full=True)
+    audit.shot(page, "19-how-it-works-top", width)
+    audit.shot(page, "20-how-it-works-full-page", width, full=True)
+    page.context.close()
     page = open_page(browser, site, width, path="/how-it-works.html", block="data/results.json")
     page.locator("#passk .load-failed").scroll_into_view_if_needed()
     page.wait_for_timeout(400)
-    audit.shot(page, "19-how-it-works-data-failed", width)
+    audit.shot(page, "21-how-it-works-data-failed", width)
+    page.context.close()
 
 
-GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, error_states, tour_states, how_states)
+GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, card_states, error_states, tour_states, how_states)
 
 
 def main() -> None:

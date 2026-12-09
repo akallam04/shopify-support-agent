@@ -3,6 +3,7 @@ const API_BASE = LOCAL ? "" : document.querySelector('meta[name="api-base"]')?.c
 
 const $ = (id) => document.getElementById(id);
 const chatEl = $("chat");
+const chatMainEl = $("chatMain");
 const launcherEl = $("launcher");
 const logEl = $("log");
 const formEl = $("composer");
@@ -10,15 +11,24 @@ const inputEl = $("input");
 const sendEl = $("send");
 const statusEl = $("status");
 const statusTextEl = $("statusText");
+const askEl = $("ask");
+const askInputEl = $("askInput");
+const panelEl = $("agentPanel");
+const insideToggles = [$("seeInside"), $("strip")];
 
 let history = [];
 let sessionState = null;
 let warm = false;
 let openCard = null;
 let openBrain = null;
+let opener = null;
+let currentOrder = null;
+let turnHasAvatar = false;
+let insideUsed = false;
 
-const MOBILE = window.matchMedia("(max-width: 640px)");
-const DOCK = window.matchMedia("(min-width: 1024px)");
+const PHONE = window.matchMedia("(max-width: 639px)");
+const WIDE = window.matchMedia("(min-width: 1024px)");
+const MORPH = typeof document.startViewTransition === "function";
 
 const STARTER_ICONS = {
   cancel: '<circle cx="12" cy="12" r="8" /><path d="M6.6 6.6l10.8 10.8" />',
@@ -60,20 +70,28 @@ const CART = [
 const URL_RE = /(https?:\/\/[^\s]+)/g;
 const CITATION_RE = /\s*\[([a-z0-9][a-z0-9-]*)\]/g;
 
-function store(key, value) {
-  try {
-    if (value === undefined) return localStorage.getItem(key);
-    localStorage.setItem(key, value);
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 const BACKGROUND = [document.querySelector(".site-head"), document.querySelector("main"), document.querySelector(".site-foot")];
 
 function setBackgroundInert(on) {
   for (const node of BACKGROUND) node.inert = on;
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function onVisible(node, fn, threshold = 0.35) {
+  if (!node) return;
+  if (!("IntersectionObserver" in window)) {
+    fn();
+    return;
+  }
+  const watcher = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    watcher.disconnect();
+    fn();
+  }, { threshold });
+  watcher.observe(node);
 }
 
 /* storefront */
@@ -98,11 +116,30 @@ document.querySelector(".filters").addEventListener("click", (e) => {
   filterGrid();
 });
 
+function cartCount() {
+  return CART.reduce((n, item) => n + item.qty, 0);
+}
+
 function renderCart() {
-  $("cartItems").innerHTML = CART.map(
-    (item) => `<li class="drawer__item"><span>${item.name}<small>${item.variant}, qty ${item.qty}</small></span><span>$${(item.price * item.qty).toFixed(2)}</span></li>`,
-  ).join("");
+  $("cartItems").replaceChildren(
+    ...CART.map((item) =>
+      el("li", { class: "drawer__item" }, [
+        el("span", {}, [document.createTextNode(item.name), el("small", { text: item.variant ? `${item.variant}, qty ${item.qty}` : `qty ${item.qty}` })]),
+        el("span", { text: `$${(item.price * item.qty).toFixed(2)}` }),
+      ]),
+    ),
+  );
   $("cartTotal").textContent = `$${CART.reduce((sum, i) => sum + i.price * i.qty, 0).toFixed(2)}`;
+  $("cartCount").textContent = String(cartCount());
+}
+
+function addToCart(product, button) {
+  const found = CART.find((item) => item.name === product.title);
+  if (found) found.qty += 1;
+  else CART.push({ name: product.title, variant: "", price: Number((product.price.match(/\d+(?:\.\d+)?/) || ["0"])[0]), qty: 1 });
+  renderCart();
+  markAdded(button, cartCount());
+  $("chatNote").textContent = `${product.title} added to your cart. ${cartCount()} items in the cart.`;
 }
 
 const drawerEl = $("cartDrawer");
@@ -121,19 +158,7 @@ $("cartToggle").addEventListener("click", () => setCart(!drawerEl.classList.cont
 $("cartClose").addEventListener("click", () => setCart(false));
 scrimEl.addEventListener("click", () => setCart(false));
 
-/* warm up and first impression */
-const CLOSED_KEY = "aurora_chat_closed";
-
-function session(key, value) {
-  try {
-    if (value === undefined) return sessionStorage.getItem(key);
-    sessionStorage.setItem(key, value);
-  } catch {
-    return null;
-  }
-  return null;
-}
-
+/* warm up */
 function setStatus(state, text) {
   statusEl.dataset.state = state;
   statusTextEl.textContent = text;
@@ -158,44 +183,68 @@ async function warmUp() {
   }
 }
 
-function introduce() {
-  if (session(CLOSED_KEY) || chatEl.classList.contains("is-open")) return;
-  openChat({ focus: false, entrance: true, peek: !DOCK.matches });
-}
-
-/* chat shell */
-function cover(on) {
-  document.body.classList.toggle("chat-locked", on);
-  setBackgroundInert(on);
-}
-
-function openChat({ focus = true, entrance = false, peek = false } = {}) {
+/* the console */
+function openChat({ focus = true, from = null } = {}) {
   setCart(false);
-  const wasPeek = chatEl.classList.contains("is-peek");
-  chatEl.classList.toggle("has-entrance", entrance);
-  chatEl.classList.toggle("is-peek", !DOCK.matches && (peek || (wasPeek && !focus)));
+  const fresh = !chatEl.open;
+  if (fresh) {
+    const active = document.activeElement;
+    opener = from instanceof Element ? from : active && active !== document.body ? active : null;
+    chatEl.classList.toggle("has-entrance", !document.documentElement.classList.contains("is-morphing"));
+    chatEl.showModal();
+    document.documentElement.classList.add("console-open");
+    loadCatalog();
+    if (!insideUsed && !chatEl.classList.contains("is-touring")) agentMap?.example("change");
+  }
   chatEl.classList.add("is-open");
-  launcherEl.setAttribute("aria-expanded", "true");
-  document.body.classList.toggle("chat-docked", DOCK.matches);
-  cover(MOBILE.matches && !chatEl.classList.contains("is-peek"));
   ensureWelcome();
-  if (focus) inputEl.focus({ preventScroll: true });
-}
-
-function expandChat() {
-  if (!chatEl.classList.contains("is-peek")) return;
-  chatEl.classList.remove("is-peek", "has-entrance");
-  cover(MOBILE.matches);
+  if (focus && !inputEl.disabled) inputEl.focus({ preventScroll: true });
+  else if (fresh) chatEl.focus({ preventScroll: true });
 }
 
 function closeChat() {
-  session(CLOSED_KEY, "1");
-  chatEl.classList.remove("is-open", "has-entrance", "is-peek");
-  launcherEl.setAttribute("aria-expanded", "false");
-  document.body.classList.remove("chat-docked");
-  cover(false);
-  launcherEl.focus({ preventScroll: true });
+  if (!chatEl.classList.contains("is-open")) {
+    if (chatEl.open) chatEl.close();
+    return;
+  }
+  if (typeof stopTour === "function") stopTour();
+  chatEl.classList.remove("is-open", "has-entrance");
+  setInside(false);
+  if (chatEl.open) chatEl.close();
+  document.documentElement.classList.remove("console-open");
+  const back = opener && opener.isConnected ? opener : launcherEl;
+  opener = null;
+  back.focus({ preventScroll: true });
+  if (document.activeElement !== back) launcherEl.focus({ preventScroll: true });
   showUnseenChanges();
+}
+
+function askFromHero(text) {
+  const go = () => {
+    askInputEl.value = "";
+    openChat({ focus: !text, from: askInputEl });
+    if (text) send(text);
+  };
+  if (!MORPH || REDUCED_MOTION.matches || chatEl.open) {
+    go();
+    return;
+  }
+  const root = document.documentElement;
+  root.classList.add("is-morphing");
+  document.startViewTransition(go).finished.finally(() => root.classList.remove("is-morphing"));
+}
+
+function setInside(open) {
+  const on = Boolean(open) && !WIDE.matches && chatEl.classList.contains("is-open");
+  const was = chatEl.classList.contains("is-inside");
+  chatEl.classList.toggle("is-inside", on);
+  for (const t of insideToggles) t.setAttribute("aria-expanded", String(on));
+  chatMainEl.inert = on;
+  $("insideScrim").hidden = !on;
+  if (on && !was) $("insideClose").focus({ preventScroll: true });
+  if (!on && was && (panelEl.contains(document.activeElement) || document.activeElement === document.body)) {
+    insideToggles.find((t) => t.offsetParent)?.focus({ preventScroll: true });
+  }
 }
 
 function scrollLog() {
@@ -222,7 +271,7 @@ function renderWelcome() {
   ]);
   const wrap = el("div", { class: "welcome", id: "welcome" }, [
     el("h3", { text: "Hi, I can change orders, safely." }),
-    el("p", { text: "Ask me to track, cancel, change, or return a test order. I show you every change and ask before I make it. Watch each step under my replies." }),
+    el("p", { text: "Ask me to track, cancel, change, or return a test order. I show you every change and ask before I make it, and you can watch each step I take." }),
     tour,
   ]);
   renderStarters(wrap);
@@ -256,8 +305,8 @@ function markOrder(action, order) {
   if (!("original" in cell.dataset)) cell.dataset.original = cell.textContent;
   cell.textContent = text;
   cell.classList.add("is-changed");
-  if (DOCK.matches) flashOrder(row);
-  else unseenChanges.add(row);
+  if (chatEl.open) unseenChanges.add(row);
+  else flashOrder(row);
 }
 
 function resetOrders() {
@@ -295,8 +344,9 @@ function ensureWelcome() {
 
 const conversation = createConversation();
 
-const trailEl = document.getElementById("trail");
+const trailEl = $("trail");
 const trail = trailEl && window.TrailMap ? TrailMap.mountTrailMap(trailEl) : null;
+const agentMap = $("agentTrail") && window.TrailMap ? TrailMap.mountTrailMap($("agentTrail")) : null;
 let trailUsed = false;
 
 function showExample() {
@@ -304,16 +354,76 @@ function showExample() {
   trail.example("change");
 }
 
+function setInsideText(strip, now, state) {
+  $("stripText").textContent = strip;
+  $("seeInsideNow").textContent = now;
+  chatEl.dataset.inside = state;
+}
+
+function insideIdle() {
+  agentMap?.reset();
+  $("agentSteps").replaceChildren(el("p", { class: "agent__empty", text: "Send a message. Each step the agent runs shows here, with its timing and any tool calls." }));
+  $("agentOrder").replaceChildren(...buildOrderState(null));
+  setInsideText("", "The agent's steps", "idle");
+}
+
+function insideSending() {
+  insideUsed = true;
+  trail?.sending();
+  agentMap?.sending();
+  $("agentSteps").replaceChildren(el("p", { class: "agent__empty", text: "Working on your message. The steps show here when the reply comes back." }));
+  setInsideText("Thinking", "Thinking", "sending");
+}
+
+function insideFailed() {
+  trail?.reset();
+  agentMap?.reset();
+  $("agentSteps").replaceChildren(el("p", { class: "agent__empty", text: "That reply did not come through, so there are no steps to show." }));
+  setInsideText("No steps, the reply did not come through", "No reply", "idle");
+}
+
+function trackOrder(data) {
+  const looked = lastLookup(data);
+  if (looked) currentOrder = { number: looked.order_number, result: looked, change: null };
+  if (data.pending) {
+    const number = (data.pending.summary || "").match(/order (#\d+)/)?.[1];
+    if (number && currentOrder?.number !== number) currentOrder = { number, result: null, change: null };
+    if (currentOrder) currentOrder.change = { state: "wait", text: `Waiting for your yes: ${data.pending.title || data.pending.summary}` };
+    return;
+  }
+  if (!currentOrder) return;
+  const done = (data.trace?.gate || []).find((g) => g.step === "executed");
+  if (done) currentOrder.change = { state: "done", text: ORDER_STATES[done.action] || "Changed in your demo copy" };
+  else if (currentOrder.change?.state === "wait") {
+    currentOrder.change = { state: "kept", text: answerOutcome(data.trace) === "declined" ? "You said no, so nothing changed." : "Nothing changed." };
+  }
+}
+
+function insideShow(data, tag) {
+  insideUsed = true;
+  trail?.play(data, tag);
+  agentMap?.play(data, tag);
+  if (data.trace) $("agentSteps").replaceChildren(...buildTimeline(data));
+  trackOrder(data);
+  $("agentOrder").replaceChildren(...buildOrderState(currentOrder));
+  const summary = insideSummary(data);
+  setInsideText(summary.strip, summary.now, "shown");
+}
+
 function clearChat() {
   conversation.reset();
-  trail?.reset();
   setBusy(false);
   history = [];
   sessionState = null;
   openCard = null;
   openBrain = null;
+  currentOrder = null;
+  turnHasAvatar = false;
+  insideUsed = false;
   logEl.innerHTML = "";
   resetOrders();
+  trail?.reset();
+  insideIdle();
 }
 
 function resetChat() {
@@ -371,8 +481,19 @@ function clearTransient() {
 
 function addUser(text) {
   clearTransient();
+  turnHasAvatar = false;
   logEl.append(el("div", { class: "msg msg--user" }, el("div", { class: "bubble", text })));
   scrollLog();
+}
+
+function agentBlock(content, extra = "") {
+  const msg = el("div", { class: `msg msg--agent${extra}` }, content);
+  if (!turnHasAvatar) {
+    msg.classList.add("msg--first");
+    turnHasAvatar = true;
+  }
+  logEl.append(msg);
+  return msg;
 }
 
 let passageCount = 0;
@@ -409,7 +530,7 @@ function sourceChips(ids, sources) {
 function addAgentText(text, failed = false, sources = []) {
   const { clean, ids } = cleanText(text);
   const bubble = el("div", { class: "bubble" });
-  const msg = el("div", { class: `msg msg--agent${failed ? " msg--failed" : ""}` }, bubble);
+  const msg = agentBlock(bubble, failed ? " msg--failed" : "");
   if (failed || REDUCED_MOTION.matches) linkify(bubble, clean);
   else {
     const words = streamInto(bubble, clean);
@@ -419,7 +540,6 @@ function addAgentText(text, failed = false, sources = []) {
     msg.classList.add("is-streaming");
   }
   if (ids.length) msg.append(...sourceChips(ids, sources));
-  logEl.append(msg);
   return msg;
 }
 
@@ -444,28 +564,35 @@ let lastReveal = 0;
 function addAgent(data) {
   noteChange(data);
   settlePending(data.trace);
-  let msg;
+  const blocks = [];
   if (data.pending) {
-    if (data.lead) addAgentText(data.lead, false, data.sources);
+    if (data.lead) blocks.push(addAgentText(data.lead, false, data.sources));
     const card = buildConfirmCard(data.pending, send);
-    msg = el("div", { class: "msg msg--agent msg--card" }, card);
-    logEl.append(msg);
+    blocks.push(agentBlock(card, " msg--card"));
     openCard = card;
   } else {
     const kind = data.trace ? outcomeKind(data.trace) : null;
-    if (kind) {
-      msg = el("div", { class: "msg msg--agent msg--card" }, buildOutcome(kind, cleanText(data.response).clean));
-      logEl.append(msg);
-    } else {
-      msg = addAgentText(data.response, false, data.sources);
+    if (kind) blocks.push(agentBlock(buildOutcome(kind, cleanText(data.response).clean), " msg--card"));
+    else {
+      blocks.push(addAgentText(data.response, false, data.sources));
+      const order = lastLookup(data);
+      if (order) blocks.push(agentBlock(buildOrderCard(order), " msg--card"));
+      const picks = productPicks(data);
+      if (picks.length) blocks.push(agentBlock(buildProductCards(picks, addToCart), " msg--card"));
     }
   }
+  const reveal = parseInt(blocks[0].style.getPropertyValue("--reveal"), 10) || 0;
+  const last = blocks[blocks.length - 1];
+  if (reveal) {
+    for (const block of blocks.slice(1)) block.style.setProperty("--after", `${reveal}ms`);
+    last.style.setProperty("--reveal", `${reveal}ms`);
+  }
   const took = data.latency_s < 0.1 ? "under 0.1s" : `${data.latency_s.toFixed(1)}s`;
-  msg.append(el("p", { class: "msg__meta", text: `${(INTENT_LABELS[data.intent] || "Answer")}, ${took}` }));
-  lastReveal = parseInt(msg.style.getPropertyValue("--reveal"), 10) || 0;
+  last.append(el("p", { class: "msg__meta", text: `${INTENT_LABELS[data.intent] || "Answer"}, ${took}` }));
+  lastReveal = reveal;
   if (data.trace) {
     const brain = buildBrain(data);
-    msg.append(brain);
+    last.append(brain);
     if (data.pending) openBrain = brain;
   }
   scrollLog();
@@ -497,13 +624,16 @@ function setBusy(busy) {
   for (const b of logEl.querySelectorAll(".confirm__actions button, .starter, #actions button")) b.disabled = busy;
   if (busy) setStatus("waking", warm ? "Thinking" : "Waking up");
   else if (warm) setStatus("ready", "Ready");
-  if (!busy && !MOBILE.matches) inputEl.focus({ preventScroll: true });
+  const active = document.activeElement;
+  const inChat = active === document.body || active === chatEl || chatMainEl.contains(active);
+  if (!busy && !PHONE.matches && chatEl.open && inChat && !chatEl.classList.contains("is-inside")) inputEl.focus({ preventScroll: true });
 }
 
 function showTyping() {
-  const dots = el("div", { class: "bubble typing" }, [el("span"), el("span"), el("span")]);
+  const label = el("span", { class: "typing__label", text: warm ? "Thinking" : "Waking up" });
+  const dots = el("span", { class: "typing__dots", "aria-hidden": "true" }, [el("span"), el("span"), el("span")]);
   const note = el("p", { class: "waking", hidden: "" });
-  const msg = el("div", { class: "msg msg--agent", id: "typing", role: "status", "aria-label": "The assistant is replying" }, [dots, note]);
+  const msg = el("div", { class: "msg msg--agent msg--typing", id: "typing", role: "status" }, [el("div", { class: "typing" }, [dots, label]), note]);
   logEl.append(msg);
   scrollLog();
   const firstNote = setTimeout(() => {
@@ -518,9 +648,11 @@ function showTyping() {
 }
 
 async function send(text) {
-  if (inputEl.disabled) return;
+  if (inputEl.disabled) {
+    if (!chatEl.classList.contains("is-touring") && !inputEl.value) inputEl.value = text;
+    return;
+  }
   if (!chatEl.classList.contains("is-open")) openChat({ focus: false });
-  expandChat();
   addUser(text);
   await deliver(text);
 }
@@ -531,21 +663,23 @@ async function deliver(text) {
   setBusy(true);
   const stopTyping = showTyping();
   trailUsed = true;
-  trail?.sending();
+  insideSending();
   try {
     const data = await postWithRetry(request.signal);
+    await Promise.race([loadCatalog(), wait(1500)]);
     stopTyping();
     if (!request.isCurrent()) return;
     warm = true;
-    trail?.play(data);
     sessionState = data.session_state ?? null;
     if (data.session_reset) {
       resetOrders();
+      currentOrder = null;
       addAgentText(RESET_NOTE);
     }
+    insideShow(data);
     addAgent(data);
     history.push({ role: "assistant", content: data.response });
-    renderActions();
+    renderActions(data);
   } catch (err) {
     stopTyping();
     if (!request.isCurrent()) return;
@@ -555,7 +689,7 @@ async function deliver(text) {
     else if (err instanceof FinalError) message = err.message;
     else if (err instanceof BusyError) message = BUSY_MESSAGE;
     addAgentText(message, true);
-    trail?.reset();
+    insideFailed();
     renderRetry(text);
   } finally {
     request.finish();
@@ -569,19 +703,34 @@ function actionButton(label, onClick) {
   return btn;
 }
 
-function renderActions() {
+function moreToTry(row) {
+  return actionButton("More things to try", () => {
+    row.remove();
+    const wrap = el("div", { class: "welcome welcome--again", id: "welcome" });
+    renderStarters(wrap);
+    logEl.append(wrap);
+    scrollLog();
+  });
+}
+
+function renderActions(data) {
   $("actions")?.remove();
   if (openCard) return;
-  const row = el("div", { class: "actions-row", id: "actions" }, [
-    actionButton("More things to try", () => {
-      row.remove();
-      const wrap = el("div", { class: "welcome welcome--again", id: "welcome" });
-      renderStarters(wrap);
-      logEl.append(wrap);
-      scrollLog();
-    }),
-    actionButton("New conversation", resetChat),
-  ]);
+  const row = el("div", { class: "actions-row", id: "actions", role: "group", "aria-label": "Suggested replies" });
+  for (const option of replyOptions(data, lastEmail(history))) {
+    row.append(
+      actionButton(option.label, () => {
+        if (option.fill) {
+          inputEl.value = option.fill;
+          inputEl.focus();
+          inputEl.setSelectionRange(option.fill.length, option.fill.length);
+          return;
+        }
+        send(option.text);
+      }),
+    );
+  }
+  row.append(moreToTry(row));
   row.style.setProperty("--after", `${lastReveal + 450}ms`);
   logEl.append(row);
   scrollLog();
@@ -635,35 +784,40 @@ async function postWithRetry(signal, attempts = 3, baseDelayMs = 2000) {
 /* wiring */
 document.addEventListener("click", (e) => {
   const asker = e.target.closest("[data-ask]");
-  if (asker) {
-    setCart(false);
-    openChat({ focus: false });
-    send(asker.dataset.ask);
-    return;
-  }
-  if (e.target.closest("[data-open-chat]")) openChat();
+  if (!asker) return;
+  setCart(false);
+  openChat({ focus: false, from: asker });
+  send(asker.dataset.ask);
 });
 
-launcherEl.addEventListener("click", () => openChat());
+launcherEl.addEventListener("click", () => openChat({ from: launcherEl }));
 $("statusRetry").addEventListener("click", warmUp);
 $("close").addEventListener("click", closeChat);
 $("restart").addEventListener("click", resetChat);
+for (const toggle of insideToggles) toggle.addEventListener("click", () => setInside(!chatEl.classList.contains("is-inside")));
+$("insideClose").addEventListener("click", () => setInside(false));
+$("insideScrim").addEventListener("click", () => setInside(false));
+WIDE.addEventListener("change", () => setInside(false));
 
-chatEl.addEventListener("click", (e) => {
-  if (chatEl.classList.contains("is-peek") && !e.target.closest("#close")) expandChat();
+chatEl.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  closeChat();
 });
+chatEl.addEventListener("close", closeChat);
+
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape" || !chatEl.classList.contains("is-inside")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    setInside(false);
+  },
+  true,
+);
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  if (drawerEl.classList.contains("is-open")) setCart(false);
-  else if (chatEl.classList.contains("is-open")) closeChat();
-});
-
-MOBILE.addEventListener("change", () => cover(MOBILE.matches && chatEl.classList.contains("is-open") && !chatEl.classList.contains("is-peek")));
-DOCK.addEventListener("change", () => {
-  const open = chatEl.classList.contains("is-open");
-  document.body.classList.toggle("chat-docked", DOCK.matches && open);
-  if (DOCK.matches) chatEl.classList.remove("is-peek");
+  if (e.key === "Escape" && drawerEl.classList.contains("is-open")) setCart(false);
 });
 
 formEl.addEventListener("submit", (e) => {
@@ -674,7 +828,17 @@ formEl.addEventListener("submit", (e) => {
   send(text);
 });
 
+askEl.addEventListener("submit", (e) => {
+  e.preventDefault();
+  askFromHero(askInputEl.value.trim());
+});
+
+const heroEl = $("hero");
+if (heroEl && "IntersectionObserver" in window) {
+  new IntersectionObserver(([entry]) => heroEl.classList.toggle("is-away", !entry.isIntersecting)).observe(heroEl);
+}
+
 renderCart();
-introduce();
+insideIdle();
 warmUp();
-(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(showExample, 700));
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => onVisible(trailEl, () => setTimeout(showExample, 300)));

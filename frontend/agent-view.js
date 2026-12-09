@@ -49,7 +49,8 @@ function svg(markup, cls = "") {
 }
 
 function prettyDoc(id) {
-  return id.replace(/^policy-/, "").replace(/-/g, " ");
+  const known = typeof findProduct === "function" ? findProduct("id", id) || findProduct("handle", id) : null;
+  return known ? known.title : id.replace(/^policy-/, "").replace(/-/g, " ");
 }
 
 function toolChip(tool) {
@@ -392,4 +393,86 @@ const EMAIL_RE = /([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{
 
 function maskEmails(text) {
   return text.replace(EMAIL_RE, "$1\u2022\u2022\u2022@$2");
+}
+
+const ENDS_TURN = new Set(["wait", "stop", "block"]);
+
+function insideSummary(data) {
+  const path = TrailMap.pathFromTrace(data);
+  const gate = data.trace ? gateModel(data.trace, data.pending) : { note: "" };
+  const notes = {
+    guard: "blocked",
+    gate: gate.note,
+    confirm: "not a clear yes",
+    reconfirm: "waiting for your yes",
+    verify: path.states.verify === "stop" ? "safe fallback" : "rewrote once",
+  };
+  const items = [];
+  const seen = new Set();
+  let ended = false;
+  for (const id of path.seq) {
+    if (id === "message" || id === "reply" || seen.has(id)) continue;
+    const state = path.states[id];
+    if (id === "guard" && state !== "block") continue;
+    seen.add(id);
+    const marked = state && !["on", "ok", "done"].includes(state);
+    items.push(marked && notes[id] ? `${TrailMap.NODES[id].label}: ${notes[id]}` : TrailMap.NODES[id].label);
+    if (ENDS_TURN.has(state)) {
+      ended = true;
+      break;
+    }
+  }
+  const ran = path.seq.filter((id) => id !== "message" && id !== "reply").length;
+  const took = typeof data.latency_s === "number" ? (data.latency_s < 0.1 ? "under 0.1s" : `${data.latency_s.toFixed(1)}s`) : "";
+  return {
+    strip: items.slice(-3).join(", "),
+    now: ended ? items[items.length - 1] : `${ran} steps${took ? `, ${took}` : ""}`,
+  };
+}
+
+function toolCall(c) {
+  const label = c.kind === "policy_check" ? `policy check: ${c.name}` : `${c.name}(${argsText(c.args)})`;
+  return el("details", { class: "call" }, [el("summary", { text: label }), el("pre", { text: maskEmails(typeof c.result === "string" ? c.result : JSON.stringify(c.result, null, 2)) })]);
+}
+
+function buildTimeline(data) {
+  const t = data.trace;
+  const steps = stepModel(data);
+  const list = el("ol", { class: "timeline" });
+  for (const s of steps) {
+    const extra = [];
+    const calls = t.tools.filter((c) => toolChip(c).step === s.key);
+    if (calls.length) extra.push(el("div", { class: "tl__calls" }, calls.map(toolCall)));
+    if (s.key === "lookup" && t.retrieved && t.retrieved.length) extra.push(el("p", { class: "tl__docs", text: `Read ${t.retrieved.map(prettyDoc).join(", ")}` }));
+    if (s.key === "gate" && t.gate.length) {
+      extra.push(el("ul", { class: "gate-lines" }, t.gate.map((g) => {
+        const [tone, text] = gateLine(g);
+        return el("li", { class: tone, text });
+      })));
+    }
+    if (s.key === "verify" && t.checks && t.checks.length) {
+      const passed = t.checks.filter((c) => c.ok).length;
+      extra.push(el("details", { class: "tl__checks" }, [
+        el("summary", { text: `${passed} of ${t.checks.length} source checks passed` }),
+        el("ul", { class: "gate-lines" }, t.checks.map((c) => el("li", { class: c.ok ? "ok" : "stop", text: checkLine(c) }))),
+      ]));
+    }
+    const note = s.state === "skip" ? s.note || "did not run" : s.note || "done";
+    list.append(
+      el("li", { class: `tl is-${s.state}`, "data-step": s.key }, [
+        el("span", { class: "tl__dot", "aria-hidden": "true" }),
+        el("div", { class: "tl__body" }, [
+          el("p", { class: "tl__head" }, [el("span", { class: "tl__name", text: s.name }), el("span", { class: "tl__time", text: s.state === "skip" ? "" : stepTime(t.nodes, s.key) })]),
+          el("p", { class: "tl__note", text: note }),
+          ...extra,
+        ]),
+      ]),
+    );
+  }
+  const tok = t.tokens || {};
+  const totals = el("p", {
+    class: "timeline__totals",
+    text: `${data.latency_s.toFixed(2)}s in all, ${(tok.input_tokens || 0).toLocaleString()} tokens in, ${(tok.output_tokens || 0).toLocaleString()} out, $${(t.cost_usd ?? 0).toFixed(4)} model cost`,
+  });
+  return [list, totals];
 }
