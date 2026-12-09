@@ -331,7 +331,7 @@ function buildConfirmCard(pending, onAnswer) {
   const no = el("button", { class: "btn btn--quiet", type: "button", text: "No, keep it" });
   const titleId = `card-${++railCount}`;
   const checks = el("ul", { class: "confirm__checks", "aria-label": "Store policy checks this change passed" });
-  for (const c of pending.checks || []) checks.append(el("li", {}, [svg('<path d="M5 12.5l4.2 4.2L19 7" />'), document.createTextNode(c)]));
+  (pending.checks || []).forEach((c, i) => checks.append(el("li", { style: `--i:${i}` }, [svg('<path d="M5 12.5l4.2 4.2L19 7" />'), document.createTextNode(c)])));
   const card = el("div", { class: "confirm", role: "group", "aria-labelledby": titleId, "data-state": "open" }, [
     el("div", { class: "confirm__head" }, [
       el("span", { class: "shield" }, svg(SHIELD)),

@@ -460,6 +460,21 @@ function loadFailed(err) {
   }
 }
 
+function explorer() {
+  const box = $("explore");
+  if (!box || !window.TrailMap) return;
+  const map = TrailMap.mountTrailMap(box, { idle: { headline: "Pick a kind of request above.", detail: "Each one follows the routing rules in the graph's code." } });
+  const picks = [...box.querySelectorAll("[data-path]")];
+  const choose = (btn) => {
+    for (const b of picks) b.setAttribute("aria-pressed", String(b === btn));
+    map.example(btn.dataset.path, "Typical path");
+  };
+  for (const b of picks) b.addEventListener("click", () => choose(b));
+  onVisible(box, () => {
+    if (!picks.some((b) => b.getAttribute("aria-pressed") === "true")) choose(picks.find((b) => b.dataset.path === "change"));
+  }, 0.2);
+}
+
 function start() {
   for (const id of ["passk", "failureBars", "categories"]) {
     const node = $(id);
@@ -468,4 +483,5 @@ function start() {
   main().catch(loadFailed);
 }
 
+explorer();
 start();

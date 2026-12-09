@@ -1,5 +1,6 @@
 import functools
 import json
+import re
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -545,3 +546,41 @@ def test_tapping_the_rail_on_a_phone_still_opens_the_details_with_the_sentences(
     expect(rail).to_have_attribute("aria-expanded", "true")
     expect(page.locator(".steps-table").last.locator(".step-help")).to_have_text(STEP_HELP)
     assert page.locator(".step__tip:visible").count() == 0
+
+
+def test_the_map_lights_the_path_each_reply_took(browser: Any, site: str) -> None:
+    page = open_page(browser, site, viewport=DESKTOP, reduced_motion="reduce")
+    trail = page.locator("#trail")
+    expect(trail.locator(".trail__svg")).not_to_have_class(re.compile("is-tall"))
+    starter(page, "Cancel an order")
+    expect(page.locator(".confirm").first).to_be_visible()
+    expect(trail.locator('.trail__plate[data-node="gate"]')).to_have_attribute("data-state", "wait")
+    expect(trail.locator("[data-trail-tag]")).to_have_text("Your last message")
+    expect(trail.locator("[data-trail-line]")).to_have_text("The gate is holding this change until you say yes.")
+    expect(trail.locator("[data-trail-detail]")).to_contain_text("Route 1.72s")
+    page.locator(".confirm").first.get_by_role("button", name="No, keep it").click()
+    expect(trail.locator("[data-trail-line]")).to_have_text("You said no, so nothing ran.")
+    expect(trail.locator('.trail__plate[data-node="confirm"]')).to_have_attribute("data-state", "on")
+    assert trail.locator('.trail__plate[data-node="gate"][data-state], .trail__plate[data-node="execute"][data-state]').count() == 0
+    page.click("#restart")
+    expect(trail.locator("[data-trail-line]")).to_have_text("Send a message to see the path it takes.")
+    assert trail.locator("[data-state]").count() == 0
+
+
+def test_the_map_turns_tall_on_a_phone(browser: Any, site: str) -> None:
+    page = load(browser, site, reduced_motion="reduce", **PHONE)
+    expect(page.locator("#trail .trail__svg")).to_have_class(re.compile("is-tall"))
+    assert page.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_how_it_works_plays_the_path_of_the_picked_request(browser: Any, site: str) -> None:
+    page = browser.new_context(viewport=DESKTOP, reduced_motion="reduce").new_page()
+    page.goto(f"{site}/how-it-works.html")
+    box = page.locator("#explore")
+    box.scroll_into_view_if_needed()
+    expect(box.locator('[aria-pressed="true"]')).to_have_text("Ask for a change")
+    expect(box.locator('.trail__plate[data-node="gate"]')).to_have_attribute("data-state", "wait")
+    box.get_by_role("button", name="Try a trick").click()
+    expect(box.locator('.trail__plate[data-node="guard"]')).to_have_attribute("data-state", "block")
+    expect(box.locator(".stops li")).to_have_count(4)
+    assert box.locator('.trail__plate[data-node="route"][data-state]').count() == 0

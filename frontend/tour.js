@@ -93,9 +93,17 @@ function tapYes(card, onDone) {
   tour.anim = setTimeout(onDone, TAP_MS);
 }
 
+function trailScene(at, ask, yes) {
+  if (!trail) return;
+  if (at === 0 || at === 2) trail.sending();
+  else if (at === 1) trail.play(ask.response, "Tour replay");
+  else if (at === 3) trail.play(yes.response, "Tour replay");
+}
+
 function renderScene(at, animate, prev) {
   const { conversation, results } = tour.data;
   const [ask, yes] = conversation.turns;
+  trailScene(at, ask, yes);
   const add = (node, step, after = null) => {
     node.classList.toggle("tour-seen", step <= prev);
     if (after) after.after(node);
@@ -268,6 +276,7 @@ async function startTour() {
   expandChat();
   stopTour({ welcome: false });
   tour = { at: -1, playing: !REDUCED_MOTION.matches, timer: null, anim: null, remaining: 0, startedAt: 0 };
+  trailUsed = true;
   chatEl.classList.add("is-touring");
   clearChat();
   lockComposer(true);

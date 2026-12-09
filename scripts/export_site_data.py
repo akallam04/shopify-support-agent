@@ -408,11 +408,23 @@ def product_html(items: list[dict[str, Any]]) -> str:
     return "\n".join(cards)
 
 
+def order_tone(state: str) -> str:
+    if state.startswith("Shipped"):
+        return "moving"
+    if state.startswith("Not shipped"):
+        return "open"
+    if "final sale" in state or "past the" in state:
+        return "closed"
+    if state.startswith("Delivered"):
+        return "done"
+    return "waiting"
+
+
 def orders_html() -> str:
     rows = []
     for number, email, state, action, ask in TEST_ORDERS:
         rows.append(
-            f'                <tr><td class="num">{number}</td><td class="email">{email}</td><td>{escape(state)}</td>'
+            f'                <tr><td class="num">{number}</td><td class="email">{email}</td><td data-tone="{order_tone(state)}">{escape(state)}</td>'
             f'<td><button class="link-btn" type="button" data-ask="{escape(ask)}" aria-label="{action}: order {number}">{action}</button></td></tr>'
         )
     return "\n".join(rows)

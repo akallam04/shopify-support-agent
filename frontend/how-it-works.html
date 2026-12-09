@@ -20,6 +20,7 @@
     <link rel="preload" href="./fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="./fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="preload" href="./topo.svg" as="image" type="image/svg+xml" />
     <link rel="stylesheet" href="./how.css" />
     <script>
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("motion-ok");
@@ -100,7 +101,30 @@
       <div class="wrap wrap--read">
         <section class="block" id="flow" aria-labelledby="flowTitle">
           <h2 id="flowTitle">What happens to each message</h2>
-          <p>Every customer message runs through the same graph. Each reply on the store page shows its own path through it in the step rail under the reply; tap the rail for each step's time, tools, and checks.</p>
+          <p>Every customer message runs through the same graph, drawn here node for node from <a href="https://github.com/akallam04/shopify-support-agent/blob/main/app/agent/graph.py">graph.py</a>. Pick a kind of request to watch the path it takes. On the store page, every reply lights up its own path with real timings, and the step rail under the reply shows each step's time, tools, and checks.</p>
+          <figure class="trail trail--explore" id="explore" aria-labelledby="exploreTitle">
+            <div class="trail__head">
+              <h3 class="trail__title" id="exploreTitle">The path of a request</h3>
+              <span class="trail__tag" data-trail-tag hidden></span>
+              <button class="trail__replay" type="button" data-trail-replay hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v4h-4" /></svg>Replay</button>
+            </div>
+            <div class="picks" role="group" aria-label="Kinds of request">
+              <button class="pick" type="button" data-path="product" aria-pressed="false">Ask about gear</button>
+              <button class="pick" type="button" data-path="lookup" aria-pressed="false">Track an order</button>
+              <button class="pick" type="button" data-path="change" aria-pressed="false">Ask for a change</button>
+              <button class="pick" type="button" data-path="yes" aria-pressed="false">Say yes</button>
+              <button class="pick" type="button" data-path="no" aria-pressed="false">Say no</button>
+              <button class="pick" type="button" data-path="question" aria-pressed="false">Ask a question first</button>
+              <button class="pick" type="button" data-path="trick" aria-pressed="false">Try a trick</button>
+              <button class="pick" type="button" data-path="person" aria-pressed="false">Ask for a person</button>
+            </div>
+            <div class="trail__map" data-trail-map></div>
+            <figcaption class="trail__caption">
+              <span class="trail__line" data-trail-line>Pick a kind of request above.</span>
+              <span class="trail__detail" data-trail-detail>Each one follows the routing rules in the graph's code.</span>
+            </figcaption>
+            <ol class="stops" data-trail-stops hidden></ol>
+          </figure>
           <ol class="rail">
             <li>
               <h3>Input check</h3>
@@ -355,6 +379,7 @@
       </div>
     </footer>
 
+    <script src="./trail-map.js"></script>
     <script src="./how.js"></script>
   </body>
 </html>
