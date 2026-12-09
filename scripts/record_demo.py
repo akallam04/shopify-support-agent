@@ -4,9 +4,10 @@
     python -m scripts.record_demo --gif-only   # rebuild the GIF from the saved conversation, no API call
 
 Writes frontend/data/tour.json (the conversation the 60-second tour replays), docs/demo.gif (that
-same conversation played on the local site at 1440 by 900 and saved at 1080 by 675, with the map of
-the agent's graph walking each reply's path beside the chat), and docs/demo.json (which release and date the GIF shows). The
-session token is dropped, since neither the tour nor the GIF sends it.
+same conversation played on the local site at 1440 by 900 and saved at 1080 by 675: the request typed
+into the Ask box on the home page, the assistant console opening from it, and the agent panel beside
+the chat walking each reply's path and listing its steps), and docs/demo.json (which release and
+date the GIF shows). The session token is dropped, since neither the tour nor the GIF sends it.
 """
 
 import argparse
@@ -107,10 +108,14 @@ class Frames:
         frames[0].save(path, save_all=True, append_images=frames[1:], duration=self.durations, loop=0, optimize=False, disposal=1)
 
 
-SCROLL_TO_TOP = "(n) => { const log = document.querySelector('#log'); log.scrollTo({ top: log.scrollTop + n.getBoundingClientRect().top - log.getBoundingClientRect().top - 12, behavior: 'smooth' }); }"
+TYPE_CHUNK = 12
+STILL_HERO = ".hero__sky::after, .ask::after { animation-play-state: paused !important; }"
+SHOW_STEPS = "(n) => { const steps = document.querySelector('#agentSteps').closest('section'); n.scrollTo({ top: n.scrollTop + steps.getBoundingClientRect().top - n.getBoundingClientRect().top - 24, behavior: 'smooth' }); }"
+CURSOR_HOST = "(() => { const c = document.querySelector('#demo-cursor'); const host = document.querySelector('#chat[open]') || document.body; if (c.parentElement !== host) host.append(c); })()"
 
 
 def move_cursor(page: Page, frames: Frames, selector: str) -> None:
+    page.evaluate(CURSOR_HOST)
     box = page.locator(selector).first.bounding_box()
     page.evaluate("([x, y]) => { const c = document.querySelector('#demo-cursor'); c.style.left = x + 'px'; c.style.top = y + 'px'; }", [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2])
     frames.run(720)
@@ -139,13 +144,20 @@ def record_gif(conversation: dict[str, Any]) -> int:
         page.route("**/health", lambda route: route.fulfill(json={"status": "ok", "release": conversation["release"]}))
         page.route("**/chat", lambda route: held.append(route))
         page.goto(site)
-        page.wait_for_function("document.querySelector('#trail [data-trail-tag]')?.textContent === 'Example'")
-        page.wait_for_timeout(WALK_MS + 600)
-        page.add_style_tag(content=CURSOR_CSS)
-        page.evaluate("const c = document.createElement('div'); c.id = 'demo-cursor'; c.style.left = '300px'; c.style.top = '600px'; document.body.append(c);")
+        page.evaluate("document.fonts.ready.then(() => true)")
+        page.wait_for_timeout(2400)
+        page.add_style_tag(content=CURSOR_CSS + STILL_HERO)
+        page.evaluate("const c = document.createElement('div'); c.id = 'demo-cursor'; c.style.left = '1080px'; c.style.top = '760px'; document.body.append(c);")
         frames = Frames(page)
-        frames.grab(1800)
-        tap(page, frames, ".starter:has-text('Return an item')")
+        frames.grab(1600)
+        tap(page, frames, "#askInput")
+        said = turns[0]["user"]
+        for start in range(0, len(said), TYPE_CHUNK):
+            page.locator("#askInput").press_sequentially(said[start : start + TYPE_CHUNK])
+            frames.grab(90)
+        frames.grab(600)
+        page.locator("#askInput").press("Enter")
+        frames.run(600, 150)
         frames.run(REPLY_DELAY_MS, THINK_STEP_MS)
         reply()
         page.locator(".confirm").first.wait_for()
@@ -157,11 +169,9 @@ def record_gif(conversation: dict[str, Any]) -> int:
         page.locator(".outcome--done").wait_for()
         frames.run(WALK_MS - 400, WALK_STEP_MS)
         frames.grab(2200)
-        tap(page, frames, ".msg:has(.outcome--done) .rail")
-        page.wait_for_timeout(300)
-        page.locator(".msg:has(.outcome--done) .brain").evaluate(SCROLL_TO_TOP)
-        frames.run(700)
-        frames.grab(3200)
+        page.locator("#agentBody").evaluate(SHOW_STEPS)
+        frames.run(840)
+        frames.grab(3400)
         browser.close()
     frames.save(GIF)
     return len(frames.images)

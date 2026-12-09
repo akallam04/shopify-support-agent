@@ -156,3 +156,45 @@ product and puts the agent's graph on the page.
   off for reduced motion. The map then shows the whole path at once, and replies appear whole.
 
 Checked with all 40 browser tests and the UI audit at seven sizes, which found no problems.
+
+## Fifth round
+
+The assistant moves out of the sidebar and becomes the main thing on the page.
+
+- **Ask from the hero.** The home page leads with the headline, a shorter lead, a large Ask Aurora
+  box, four example questions under it, the tour link, and the 42 to 0 line. The header has an Ask
+  Aurora button next to the cart. Nothing opens and nothing is sent on load.
+- **A full-screen console.** Asking from the hero, the header, a scenario, or a test order opens the
+  assistant full screen in a modal dialog, so focus stays inside and the store behind it cannot be
+  reached. Escape and Close return focus to whatever opened it. Where the browser supports view
+  transitions, the Ask box grows into the chat's message box; reduced motion skips this.
+- **Inside the agent.** On a laptop a dark panel sits beside a centered chat column. It holds the
+  map of the agent's graph in its tall layout, the last reply's steps as a timeline with timings and
+  tool calls, and the order as the store's records show it, including a change that is waiting for
+  a yes, done, or turned down. On a tablet the panel slides in from a See inside button that names
+  the latest step, such as "Gate: waiting for your yes". On a phone a slim strip under the header
+  names the last steps and opens the panel as a sheet. The map section on the store page stays and
+  still plays its example and the last reply's path. The 60-second tour runs inside the console and
+  lights up the panel.
+- **Replies.** The assistant's replies are plain text beside its avatar; the customer's messages
+  stay bubbles. An order lookup adds an order card: the status, the items with the store's product
+  art, a Placed, Shipped, Delivered timeline, the total, and a Track package link. A product answer
+  adds cards for the products it used, with price, stock, and Add to cart, which adds to the demo
+  cart. Each reply ends with three next steps that fit it. An order's options come from its
+  eligibility in the tool result, so a shipped order is never offered a cancel. While waiting, the
+  avatar shows three dots and "Thinking". On phones the cards use the full width of the chat.
+- **Look.** The chat is light and the agent panel is night blue, where the path a reply took glows.
+  The aurora colors mark only live activity. The hero has a slow aurora glow made with CSS, paused
+  when it is off screen or the console is open, and off for reduced motion.
+- **Data.** The product cards read `frontend/data/products.json`, which `scripts/export_site_data.py`
+  exports from the catalog with the rest of the site data, and a test checks that the two match. Two
+  more recorded replies, a lookup of an order that can still change and a product answer, back the
+  new browser tests.
+- **Tests.** Browser tests now cover the hero box and the header button opening the console, Escape
+  returning focus, the order card for #1001, next steps that follow eligibility, the agent panel
+  holding the gate, the tablet drawer, and the phone strip opening the map. Each test closes its
+  pages when it ends, which made the suite faster and steady. The UI audit adds the console, the
+  panel as a drawer and a sheet, the order card, and the product cards, and checks that the panel
+  fits the screen.
+
+Checked with all 51 browser tests and the UI audit at seven sizes, which found no problems.
