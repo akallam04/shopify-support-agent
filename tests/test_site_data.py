@@ -72,6 +72,17 @@ def test_the_store_page_shows_the_catalog_and_test_orders_as_static_html() -> No
     assert titles and set(titles) <= catalog
 
 
+def test_the_reply_cards_read_every_catalog_product_from_the_export() -> None:
+    from scripts.export_site_data import product_cards
+
+    cards = json.loads((FRONTEND / "data" / "products.json").read_text())
+    ids = [json.loads(line)["id"] for line in Path("data/catalog/products.jsonl").read_text().splitlines()]
+    assert cards == product_cards() and [c["id"] for c in cards] == ids
+    for card in cards:
+        assert card["title"] and card["price"].startswith("$") and card["art"], card
+        assert card["stock"] in {"In stock", "Low stock", "Out of stock"}, card
+
+
 def test_the_three_guarantees_read_the_same_on_the_page_in_the_readme_and_in_the_tour() -> None:
     readme = Path("README.md").read_text()
     assert SUMMARY["what"] in PAGE and SUMMARY["what"] in readme

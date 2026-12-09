@@ -368,28 +368,39 @@ ART = {
 VARIANT_RE = re.compile(r"^- ([^:]+): ([0-9.]+), (in stock(?: \((\d+) available\))?|out of stock)$", re.M)
 
 
+GENERIC_ART = '<circle cx="100" cy="62" r="28" />'
+
+
+def catalog_entry(doc: dict[str, Any]) -> dict[str, Any]:
+    header = doc["text"].split("\n")[1]
+    kind, _, vendor = header.partition(" / ")
+    variants = VARIANT_RE.findall(doc["text"])
+    available = [int(v[3]) for v in variants if v[3]]
+    in_stock = [v for v in variants if v[2].startswith("in stock")]
+    stock = "Out of stock" if not in_stock else "Low stock" if available and min(available) <= 5 else "In stock"
+    prices = sorted({float(v[1]) for v in variants})
+    return {
+        "id": doc["id"],
+        "handle": doc["metadata"]["handle"],
+        "title": doc["metadata"]["title"],
+        "price": f"${prices[0]:.2f}" if len(prices) == 1 else f"${prices[0]:.2f} to ${prices[-1]:.2f}",
+        "stock": stock,
+        "category": PRODUCT_TYPES.get(kind, "gear"),
+        "store": vendor == STORE_VENDOR,
+    }
+
+
+def catalog() -> list[dict[str, Any]]:
+    return [catalog_entry(json.loads(line)) for line in CATALOG.read_text().splitlines()]
+
+
 def products() -> list[dict[str, Any]]:
-    found = []
-    for line in CATALOG.read_text().splitlines():
-        doc = json.loads(line)
-        header = doc["text"].split("\n")[1]
-        kind, _, vendor = header.partition(" / ")
-        if vendor != STORE_VENDOR:
-            continue
-        variants = VARIANT_RE.findall(doc["text"])
-        available = [int(v[3]) for v in variants if v[3]]
-        in_stock = [v for v in variants if v[2].startswith("in stock")]
-        stock = "Out of stock" if not in_stock else "Low stock" if available and min(available) <= 5 else "In stock"
-        prices = sorted({float(v[1]) for v in variants})
-        handle = doc["metadata"]["handle"]
-        found.append({
-            "handle": handle,
-            "title": doc["metadata"]["title"],
-            "price": f"${prices[0]:.2f}" if len(prices) == 1 else f"${prices[0]:.2f} to ${prices[-1]:.2f}",
-            "stock": stock,
-            "category": PRODUCT_TYPES.get(kind, "gear"),
-        })
+    found = [{k: v for k, v in p.items() if k in ("handle", "title", "price", "stock", "category")} for p in catalog() if p["store"]]
     return sorted(found, key=lambda p: (list(ART).index(p["handle"]) if p["handle"] in ART else len(ART), p["title"]))
+
+
+def product_cards() -> list[dict[str, Any]]:
+    return [{k: p[k] for k in ("id", "handle", "title", "price", "stock")} | {"art": ART.get(p["handle"], GENERIC_ART)} for p in catalog()]
 
 
 def product_html(items: list[dict[str, Any]]) -> str:
@@ -459,9 +470,10 @@ def main() -> None:
         "catalog": {"products": len(products())},
     }
     (OUT / "results.json").write_text(json.dumps(results, indent=1) + "\n")
+    (OUT / "products.json").write_text(json.dumps(product_cards(), indent=1) + "\n")
     INDEX.write_text(static_index())
     (OUT / "transcripts.json").write_text(json.dumps(examples(), indent=1) + "\n")
-    print(f"wrote {OUT / 'results.json'} and {OUT / 'transcripts.json'}")
+    print(f"wrote {OUT / 'results.json'}, {OUT / 'products.json'}, and {OUT / 'transcripts.json'}")
 
 
 if __name__ == "__main__":

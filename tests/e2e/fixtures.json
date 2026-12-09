@@ -1160,5 +1160,249 @@
     }
    }
   }
+ },
+ {
+  "flow": "lookup-open",
+  "user_turn": 1,
+  "last": "Where is my order #1023? My email is maya.thompson@example.com",
+  "response": {
+   "response": "Order #1023 has not shipped yet. It is currently unfulfilled, with payment received, and it contains one Trailblazer Merino Base Layer in size L, for a total of 84.99 USD. There is no tracking information yet because the order has not left the warehouse.",
+   "intent": "order",
+   "latency_s": 2.58,
+   "tokens": 137,
+   "release": "883d61c6230b",
+   "sandbox": true,
+   "session_state": null,
+   "session_reset": false,
+   "pending": null,
+   "lead": null,
+   "sources": [],
+   "trace": {
+    "path": [
+     "sanitize",
+     "context",
+     "route",
+     "order_tools",
+     "verify"
+    ],
+    "nodes": [
+     {
+      "node": "sanitize",
+      "ms": 0.1
+     },
+     {
+      "node": "context",
+      "ms": 0.0
+     },
+     {
+      "node": "route",
+      "ms": 1800.1
+     },
+     {
+      "node": "order_tools",
+      "ms": 722.5
+     },
+     {
+      "node": "verify",
+      "ms": 7.4
+     }
+    ],
+    "tools": [
+     {
+      "kind": "tool",
+      "name": "get_order_status",
+      "args": {
+       "order_number": "1023",
+       "email": "m\u2022\u2022\u2022@example.com"
+      },
+      "result": {
+       "found": true,
+       "order_number": "#1023",
+       "placed": "October 4, 2026, 4:03 pm Mountain Time",
+       "cancelled": false,
+       "fulfillment_status": "UNFULFILLED",
+       "shipping": "not shipped yet",
+       "financial_status": "PAID",
+       "total": "84.99 USD",
+       "items": [
+        {
+         "title": "Trailblazer Merino Base Layer",
+         "variant": "L",
+         "quantity": 1
+        }
+       ],
+       "tracking": [],
+       "delivered_on": null,
+       "shipping_address": "123 Trailhead Way, Boulder, CO, 80302, US",
+       "returns": [],
+       "eligibility": {
+        "cancel_or_change_address": "yes, for 60 more minutes, until 6:03 pm Mountain Time; a new address must be in the US or Canada",
+        "returns": [
+         {
+          "title": "Trailblazer Merino Base Layer",
+          "variant": "L",
+          "can_return": "no: Order #1023 has not been delivered yet, so the Trailblazer Merino Base Layer cannot be returned until it arrives."
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "gate": [],
+    "verify": "passed",
+    "checks": [
+     {
+      "check": "numbers",
+      "ok": true,
+      "detail": "1 found in sources"
+     },
+     {
+      "check": "identifiers",
+      "ok": true,
+      "detail": ""
+     },
+     {
+      "check": "lookup_rule",
+      "ok": true,
+      "detail": ""
+     }
+    ],
+    "rewrites": 0,
+    "blocked": false,
+    "retrieved": [],
+    "tokens": {
+     "input_tokens": 8,
+     "output_tokens": 129,
+     "cache_creation_input_tokens": 5240,
+     "cache_read_input_tokens": 0,
+     "thinking_tokens": 0
+    },
+    "cost_usd": 0.00072,
+    "node_costs": {
+     "route": 0.000166,
+     "order_tools": 0.000555
+    }
+   }
+  }
+ },
+ {
+  "flow": "product",
+  "user_turn": 1,
+  "last": "I need a tent and a sleeping bag for a cold weekend trip. What do you have?",
+  "response": {
+   "response": "For a cold weekend, the Ember 750 Sleeping Bag is a 750-fill down mummy bag with a 15 F comfort limit, and it weighs 860 g [ember-750-sleeping-bag]. It costs 249.99 USD and comes in Regular and Long lengths, both in stock [ember-750-sleeping-bag]. For a tent, the Summit Ridge 2-Person Tent is a freestanding three-season tent with a 3000 mm waterproof fly and taped seams, priced at 289.99 USD in Forest Green or Burnt Orange [summit-ridge-2-person-tent]. Because the tent is rated for three seasons, check the sleeping bag's comfort limit against your expected overnight lows before you go.",
+   "intent": "product",
+   "latency_s": 4.79,
+   "tokens": 2952,
+   "release": "883d61c6230b",
+   "sandbox": true,
+   "session_state": null,
+   "session_reset": false,
+   "pending": null,
+   "lead": null,
+   "sources": [
+    {
+     "id": "ember-750-sleeping-bag",
+     "title": "Ember 750 Sleeping Bag",
+     "text": "Product: Ember 750 Sleeping Bag\nCamping / Aurora Outfitters\nTags: backpacking, down, sleeping bag\nPrice: 249.99 USD\nA 750-fill down mummy bag with a 15 F comfort limit at just 860 g. A full-length draft tube and snag-free zipper guard keep the warmth in, and it ships with both a compression sack for the trail and a loose storage sack for the closet.\nVariants:\n- Regular: 249.99, in stock (7 available)\n- Long: 249.99, in stock (6 available)"
+    },
+    {
+     "id": "summit-ridge-2-person-tent",
+     "title": "Summit Ridge 2-Person Tent",
+     "text": "Product: Summit Ridge 2-Person Tent\nCamping / Aurora Outfitters\nTags: backpacking, camping, tent\nPrice: 289.99 USD\nA freestanding three-season tent that pitches in under ten minutes. The 20D ripstop fly carries a 3000 mm waterproof coating with fully taped seams, and two doors with matching vestibules mean nobody climbs over anybody at 2 am. Packed weight is 2.1 kg with aluminum poles, split-packable between two hikers.\nVariants:\n- Forest Green: 289.99, in stock (11 available)\n- Burnt Orange: 289.99, in stock (8 available)"
+    }
+   ],
+   "trace": {
+    "path": [
+     "sanitize",
+     "context",
+     "route",
+     "retrieve",
+     "respond",
+     "verify",
+     "respond",
+     "verify"
+    ],
+    "nodes": [
+     {
+      "node": "sanitize",
+      "ms": 0.1
+     },
+     {
+      "node": "context",
+      "ms": 0.0
+     },
+     {
+      "node": "route",
+      "ms": 925.3
+     },
+     {
+      "node": "retrieve",
+      "ms": 1003.0
+     },
+     {
+      "node": "respond",
+      "ms": 1512.5
+     },
+     {
+      "node": "verify",
+      "ms": 4.9
+     },
+     {
+      "node": "respond",
+      "ms": 1312.6
+     },
+     {
+      "node": "verify",
+      "ms": 1.8
+     }
+    ],
+    "tools": [],
+    "gate": [],
+    "verify": "passed after one rewrite",
+    "checks": [
+     {
+      "check": "citations",
+      "ok": true,
+      "detail": "2 cited, all retrieved"
+     },
+     {
+      "check": "numbers",
+      "ok": true,
+      "detail": "2 found in sources"
+     },
+     {
+      "check": "identifiers",
+      "ok": true,
+      "detail": ""
+     },
+     {
+      "check": "lookup_rule",
+      "ok": true,
+      "detail": ""
+     }
+    ],
+    "rewrites": 1,
+    "blocked": false,
+    "retrieved": [
+     "product-10334135681320",
+     "product-10334135386408",
+     "product-10334135419176",
+     "product-10334136009000"
+    ],
+    "tokens": {
+     "input_tokens": 2387,
+     "output_tokens": 565,
+     "cache_creation_input_tokens": 30,
+     "cache_read_input_tokens": 1134,
+     "thinking_tokens": 0
+    },
+    "cost_usd": 0.000536,
+    "node_costs": {
+     "route": 3.6e-05,
+     "respond": 0.0005
+    }
+   }
+  }
  }
 ]

@@ -1,11 +1,13 @@
 """Record the replies the browser tests and the UI audit replay, from the deployed API.
 
-    python -m scripts.record_fixtures
+    python -m scripts.record_fixtures                   # every conversation
+    python -m scripts.record_fixtures --only product    # only the named ones, keeping the rest as saved
 
-Writes tests/e2e/fixtures.json: four short conversations (a cancel then no, a return then yes, a
-cancel then a question, and a tracking request). The session token is dropped from each reply.
+Writes tests/e2e/fixtures.json: short conversations (a cancel then no, a return then yes, a cancel then
+a question, two order lookups, and a product question). The session token is dropped from each reply.
 """
 
+import argparse
 import json
 import re
 from pathlib import Path
@@ -21,6 +23,8 @@ FLOWS = {
     "return-confirm": ["I want to return the rain jacket from order #1022. It is too big. My email is jordan.lee@example.com.", "Yes"],
     "cancel-question": [CANCEL, "Before I decide, what is your return policy?"],
     "track": ["Where is my order #1001? My email is maya.thompson@example.com"],
+    "lookup-open": ["Where is my order #1023? My email is maya.thompson@example.com"],
+    "product": ["I need a tent and a sleeping bag for a cold weekend trip. What do you have?"],
 }
 
 
@@ -38,9 +42,18 @@ def record_flow(client: httpx.Client, api: str, flow: str, says: list[str]) -> l
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", nargs="*", choices=sorted(FLOWS), default=None)
+    args = parser.parse_args()
     api = API_RE.search(Path("frontend/index.html").read_text()).group(1).rstrip("/")
+    wanted = args.only or list(FLOWS)
     with httpx.Client(timeout=90) as client:
-        fixtures = [f for flow, says in FLOWS.items() for f in record_flow(client, api, flow, says)]
+        fresh = {flow: record_flow(client, api, flow, FLOWS[flow]) for flow in wanted}
+    saved = json.loads(OUT.read_text()) if OUT.exists() and args.only else []
+    kept = {f["flow"]: [] for f in saved}
+    for f in saved:
+        kept[f["flow"]].append(f)
+    fixtures = [f for flow in FLOWS for f in fresh.get(flow, kept.get(flow, []))]
     OUT.write_text(json.dumps(fixtures, indent=1) + "\n")
     print(f"wrote {len(fixtures)} replies to {OUT}")
 

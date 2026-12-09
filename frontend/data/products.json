@@ -1,0 +1,234 @@
+[
+ {
+  "id": "product-10334109892904",
+  "handle": "the-inventory-not-tracked-snowboard",
+  "title": "The Inventory Not Tracked Snowboard",
+  "price": "$949.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334109925672",
+  "handle": "the-collection-snowboard-hydrogen",
+  "title": "The Collection Snowboard: Hydrogen",
+  "price": "$600.00",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334109958440",
+  "handle": "the-minimal-snowboard",
+  "title": "The Minimal Snowboard",
+  "price": "$885.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334109991208",
+  "handle": "the-compare-at-price-snowboard",
+  "title": "The Compare at Price Snowboard",
+  "price": "$785.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110023976",
+  "handle": "the-out-of-stock-snowboard",
+  "title": "The Out of Stock Snowboard",
+  "price": "$885.95",
+  "stock": "Out of stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110056744",
+  "handle": "selling-plans-ski-wax",
+  "title": "Selling Plans Ski Wax",
+  "price": "$9.95 to $49.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110155048",
+  "handle": "the-complete-snowboard",
+  "title": "The Complete Snowboard",
+  "price": "$699.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110187816",
+  "handle": "the-videographer-snowboard",
+  "title": "The Videographer Snowboard",
+  "price": "$885.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110220584",
+  "handle": "the-hidden-snowboard",
+  "title": "The Hidden Snowboard",
+  "price": "$749.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110286120",
+  "handle": "the-multi-location-snowboard",
+  "title": "The Multi-location Snowboard",
+  "price": "$729.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110318888",
+  "handle": "the-3p-fulfilled-snowboard",
+  "title": "The 3p Fulfilled Snowboard",
+  "price": "$2629.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110351656",
+  "handle": "the-multi-managed-snowboard",
+  "title": "The Multi-managed Snowboard",
+  "price": "$629.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110384424",
+  "handle": "the-collection-snowboard-oxygen",
+  "title": "The Collection Snowboard: Oxygen",
+  "price": "$1025.00",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334110449960",
+  "handle": "the-collection-snowboard-liquid",
+  "title": "The Collection Snowboard: Liquid",
+  "price": "$749.95",
+  "stock": "In stock",
+  "art": "<circle cx=\"100\" cy=\"62\" r=\"28\" />"
+ },
+ {
+  "id": "product-10334135386408",
+  "handle": "summit-ridge-2-person-tent",
+  "title": "Summit Ridge 2-Person Tent",
+  "price": "$289.99",
+  "stock": "In stock",
+  "art": "<path d=\"M100 30 L145 96 H55 Z\" /><path d=\"M100 30 V96 M78 96 L100 62 L122 96\" />"
+ },
+ {
+  "id": "product-10334135419176",
+  "handle": "cascade-40l-hiking-backpack",
+  "title": "Cascade 40L Hiking Backpack",
+  "price": "$149.95",
+  "stock": "In stock",
+  "art": "<rect x=\"70\" y=\"38\" width=\"60\" height=\"58\" rx=\"14\" /><path d=\"M86 38 v-8 a14 14 0 0 1 28 0 v8 M70 64 h60\" />"
+ },
+ {
+  "id": "product-10334135484712",
+  "handle": "stormline-rain-jacket",
+  "title": "Stormline Rain Jacket",
+  "price": "$179.99",
+  "stock": "Low stock",
+  "art": "<path d=\"M70 40 L100 28 L130 40 L138 96 H62 Z\" /><path d=\"M100 28 V96\" />"
+ },
+ {
+  "id": "product-10334135517480",
+  "handle": "trailblazer-merino-base-layer",
+  "title": "Trailblazer Merino Base Layer",
+  "price": "$84.99",
+  "stock": "In stock",
+  "art": "<path d=\"M74 40 L100 32 L126 40 L132 92 H68 Z\" /><path d=\"M88 36 a12 8 0 0 0 24 0\" />"
+ },
+ {
+  "id": "product-10334135583016",
+  "handle": "glacier-point-down-parka",
+  "title": "Glacier Point Down Parka",
+  "price": "$329.99",
+  "stock": "Low stock",
+  "art": "<path d=\"M68 42 L100 30 L132 42 L136 98 H64 Z\" /><path d=\"M100 30 V98 M84 52 h-8 M124 52 h-8\" />"
+ },
+ {
+  "id": "product-10334135615784",
+  "handle": "ridgeline-trekking-poles",
+  "title": "Ridgeline Trekking Poles",
+  "price": "$89.95",
+  "stock": "In stock",
+  "art": "<path d=\"M84 30 L76 100 M116 30 L124 100\" /><path d=\"M80 30 h8 M112 30 h8 M74 88 h8 M118 88 h8\" />"
+ },
+ {
+  "id": "product-10334135681320",
+  "handle": "ember-750-sleeping-bag",
+  "title": "Ember 750 Sleeping Bag",
+  "price": "$249.99",
+  "stock": "In stock",
+  "art": "<rect x=\"58\" y=\"46\" width=\"84\" height=\"48\" rx=\"24\" /><path d=\"M78 46 v48 M122 46 v48\" />"
+ },
+ {
+  "id": "product-10334135714088",
+  "handle": "basecamp-titanium-cook-set",
+  "title": "Basecamp Titanium Cook Set",
+  "price": "$119.99",
+  "stock": "In stock",
+  "art": "<path d=\"M72 52 h56 v34 a8 8 0 0 1 -8 8 h-40 a8 8 0 0 1 -8 -8 Z\" /><path d=\"M128 60 h10 M62 60 h10 M84 52 v-8 h32 v8\" />"
+ },
+ {
+  "id": "product-10334135746856",
+  "handle": "northwind-fleece-pullover",
+  "title": "Northwind Fleece Pullover",
+  "price": "$94.99",
+  "stock": "In stock",
+  "art": "<path d=\"M72 42 L100 32 L128 42 L134 94 H66 Z\" /><path d=\"M92 34 L100 48 L108 34 M100 48 V64\" />"
+ },
+ {
+  "id": "product-10334135812392",
+  "handle": "sierra-sun-hoody",
+  "title": "Sierra Sun Hoody",
+  "price": "$69.95",
+  "stock": "In stock",
+  "art": "<path d=\"M72 44 L100 32 L128 44 L134 96 H66 Z\" /><path d=\"M86 34 a16 12 0 0 0 28 0\" />"
+ },
+ {
+  "id": "product-10334135845160",
+  "handle": "wander-insulated-bottle-32oz",
+  "title": "Wander Insulated Bottle 32oz",
+  "price": "$39.95",
+  "stock": "In stock",
+  "art": "<path d=\"M88 38 h24 v10 l6 12 v40 a6 6 0 0 1 -6 6 h-24 a6 6 0 0 1 -6 -6 v-40 l6 -12 Z\" /><path d=\"M82 74 h36\" />"
+ },
+ {
+  "id": "product-10334135910696",
+  "handle": "peakfinder-headlamp-600",
+  "title": "Peakfinder Headlamp 600",
+  "price": "$59.99",
+  "stock": "In stock",
+  "art": "<rect x=\"72\" y=\"50\" width=\"42\" height=\"30\" rx=\"9\" /><path d=\"M114 58 l22 -10 v34 l-22 -10 M72 65 h-14\" />"
+ },
+ {
+  "id": "product-10334135943464",
+  "handle": "alpine-crossing-hiking-boots",
+  "title": "Alpine Crossing Hiking Boots",
+  "price": "$219.99",
+  "stock": "Low stock",
+  "art": "<path d=\"M72 34 h26 v34 l40 16 v20 H72 Z\" /><path d=\"M72 84 h66\" />"
+ },
+ {
+  "id": "product-10334136009000",
+  "handle": "drift-camp-chair",
+  "title": "Drift Camp Chair",
+  "price": "$74.99",
+  "stock": "In stock",
+  "art": "<path d=\"M74 46 v34 h52 v-34\" /><path d=\"M70 96 l10 -16 M130 96 l-10 -16 M74 80 h52\" />"
+ },
+ {
+  "id": "product-10334136074536",
+  "handle": "meridian-ski-goggles",
+  "title": "Meridian Ski Goggles",
+  "price": "$129.99",
+  "stock": "In stock",
+  "art": "<rect x=\"56\" y=\"50\" width=\"88\" height=\"34\" rx=\"17\" /><path d=\"M100 62 v10 M56 66 h-8 M144 66 h8\" />"
+ }
+]
