@@ -4,8 +4,9 @@
     python -m scripts.record_demo --gif-only   # rebuild the GIF from the saved conversation, no API call
 
 Writes frontend/data/tour.json (the conversation the 60-second tour replays), docs/demo.gif (that
-same conversation played on the local site at 1024 by 720), and docs/demo.json (which release and
-date the GIF shows). The session token is dropped, since neither the tour nor the GIF sends it.
+same conversation played on the local site at 1440 by 900 and saved at 1080 by 675, with the map of
+the agent's graph walking each reply's path beside the chat), and docs/demo.json (which release and date the GIF shows). The
+session token is dropped, since neither the tour nor the GIF sends it.
 """
 
 import argparse
@@ -34,7 +35,11 @@ SAYS = (
     "I want to return the rain jacket from order #1022. It is too big. My email is jordan.lee@example.com.",
     "Yes",
 )
-VIEW = {"width": 1024, "height": 720}
+VIEW = {"width": 1440, "height": 900}
+SAVED = (1080, 675)
+WALK_MS = 3400
+WALK_STEP_MS = 230
+THINK_STEP_MS = 350
 REPLY_DELAY_MS = 1400
 CURSOR_CSS = """
 #demo-cursor { position: fixed; z-index: 9999; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid #fff;
@@ -83,7 +88,7 @@ class Frames:
         self.durations: list[int] = []
 
     def grab(self, hold_ms: int) -> None:
-        shot = Image.open(io.BytesIO(self.page.screenshot())).convert("RGB").resize((VIEW["width"], VIEW["height"]), Image.Resampling.LANCZOS)
+        shot = Image.open(io.BytesIO(self.page.screenshot())).convert("RGB").resize(SAVED, Image.Resampling.LANCZOS)
         self.images.append(shot)
         self.durations.append(hold_ms)
 
@@ -94,9 +99,9 @@ class Frames:
 
     def save(self, path: Path) -> None:
         keys = self.images[:: max(1, len(self.images) // 8)]
-        strip = Image.new("RGB", (VIEW["width"], VIEW["height"] * len(keys)))
+        strip = Image.new("RGB", (SAVED[0], SAVED[1] * len(keys)))
         for i, img in enumerate(keys):
-            strip.paste(img, (0, i * VIEW["height"]))
+            strip.paste(img, (0, i * SAVED[1]))
         palette = strip.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
         frames = [img.quantize(palette=palette, dither=Image.Dither.NONE) for img in self.images]
         frames[0].save(path, save_all=True, append_images=frames[1:], duration=self.durations, loop=0, optimize=False, disposal=1)
@@ -134,23 +139,24 @@ def record_gif(conversation: dict[str, Any]) -> int:
         page.route("**/health", lambda route: route.fulfill(json={"status": "ok", "release": conversation["release"]}))
         page.route("**/chat", lambda route: held.append(route))
         page.goto(site)
-        page.wait_for_timeout(1200)
+        page.wait_for_function("document.querySelector('#trail [data-trail-tag]')?.textContent === 'Example'")
+        page.wait_for_timeout(WALK_MS + 600)
         page.add_style_tag(content=CURSOR_CSS)
         page.evaluate("const c = document.createElement('div'); c.id = 'demo-cursor'; c.style.left = '300px'; c.style.top = '600px'; document.body.append(c);")
         frames = Frames(page)
         frames.grab(1800)
         tap(page, frames, ".starter:has-text('Return an item')")
-        frames.run(REPLY_DELAY_MS)
+        frames.run(REPLY_DELAY_MS, THINK_STEP_MS)
         reply()
         page.locator(".confirm").first.wait_for()
-        frames.run(600)
-        frames.grab(2600)
+        frames.run(WALK_MS, WALK_STEP_MS)
+        frames.grab(2200)
         tap(page, frames, ".confirm__actions .btn--primary")
-        frames.run(REPLY_DELAY_MS)
+        frames.run(REPLY_DELAY_MS, THINK_STEP_MS)
         reply()
         page.locator(".outcome--done").wait_for()
-        frames.run(600)
-        frames.grab(2600)
+        frames.run(WALK_MS - 400, WALK_STEP_MS)
+        frames.grab(2200)
         tap(page, frames, ".msg:has(.outcome--done) .rail")
         page.wait_for_timeout(300)
         page.locator(".msg:has(.outcome--done) .brain").evaluate(SCROLL_TO_TOP)

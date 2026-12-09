@@ -124,3 +124,35 @@ From the v2.2 review: finding 28 and the site additions in [review-fixes.md](rev
   same numbers.
 - **Cold starts.** An EventBridge schedule invokes the health check on the Lambda every 5 minutes,
   which makes no model call.
+
+## Fourth round
+
+The first three rounds made the site correct and honest. This one makes it feel like a real chat
+product and puts the agent's graph on the page.
+
+- **A map of the agent.** The store's hero shows the LangGraph state machine as a trail map, drawn
+  over the same topographic lines as the old hero art: one sign per node in `app/agent/graph.py`
+  (sanitize and context share the Guard sign) and one trail per edge. Each reply's trace walks its
+  path. A dot travels the trails in order, signs light up, the gate turns amber while a change waits
+  for a yes, a blocked trick turns the guard red, a yes turns Confirm and Run once green, and steps
+  that took real time show their timing. A caption says what happened in plain words. Before the
+  first message it plays one example, labeled as an example. The 60-second tour drives it too.
+- **Checked against the code.** A test parses `graph.py` and fails if the map's trails and the
+  graph's edges differ. Another replays every recorded reply and checks it walks only trails the map
+  draws, and browser tests check the signs and captions for a cancel, a no, and a restart.
+- **Phones.** Below 600 pixels wide the map switches to a tall layout, the same signs and trails
+  turned on their side, so the labels stay readable.
+- **How it works.** The same map with eight kinds of request to pick. Each plays its path from the
+  graph's routing rules, and a numbered list says what each stop does.
+- **Chat.** The assistant has a face. Its avatar in the header gets a turning ring while it works,
+  and a thin line runs under the header. Replies fade in word by word, then the step rail and the
+  next buttons. The thinking state shows the avatar beside three dots. Starters have icons and a line
+  on what to watch. The composer is one pill with the send button inside, muted until there is text.
+  The confirmation card has a striped gate bar and its store checks tick in one by one. The Done
+  card's shield ripples once.
+- **Store page.** Each test order shows a colored dot for its state, and a confirmed change turns
+  its dot green. Scenario tags have dots, and the cards and products are rounder.
+- **Motion.** The new motion uses transform, opacity, or a stroke offset on the map, and all of it is
+  off for reduced motion. The map then shows the whole path at once, and replies appear whole.
+
+Checked with all 40 browser tests and the UI audit at seven sizes, which found no problems.
