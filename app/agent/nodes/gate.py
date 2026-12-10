@@ -6,6 +6,7 @@ from typing import Any
 
 from anthropic import AsyncAnthropic
 
+from app import live
 from app.agent.prompts import (
     CONFIRM_CLASSIFIER_SCHEMA,
     CONFIRM_CLASSIFIER_SYSTEM,
@@ -161,6 +162,11 @@ def make_gate_node(client: AsyncAnthropic, model: str, tools: Any, settings: Set
         return verdict, _usage(state, "reflect", model, response)
 
     async def gate(state: AgentState) -> dict[str, Any]:
+        update = await decide(state)
+        live.gate_ran(state, update, state["candidate_action"]["name"])
+        return update
+
+    async def decide(state: AgentState) -> dict[str, Any]:
         candidate = state["candidate_action"]
         name, args = candidate["name"], candidate["args"]
         trace = list(state.get("gate_trace", []))
@@ -192,9 +198,11 @@ def make_gate_node(client: AsyncAnthropic, model: str, tools: Any, settings: Set
             trace.append({"step": "reason_check", "action": name, "found": reason_given, "optional": True})
             if not reason_given:
                 args = {**args, "reason": "", "reason_quote": ""}
+        call_id = live.tool_started(f"prepare:{name}", args)
         try:
             prepared = tools.prepare(name, args)
         except ToolInputError as e:
+            live.tool_finished(call_id, f"prepare:{name}", args, json.dumps({"error": str(e)}))
             trace.append({"step": "policy", "action": name, "allowed": False, "code": "invalid_input", "detail": str(e)})
             retry = _retry(state, name, str(e))
             if retry is not None:
@@ -204,6 +212,7 @@ def make_gate_node(client: AsyncAnthropic, model: str, tools: Any, settings: Set
         tool_results = list(state.get("tool_results", [])) + [
             {"name": f"prepare:{name}", "args": args, "result": json.dumps(prepared.view())}
         ]
+        live.tool_finished(call_id, f"prepare:{name}", args, tool_results[-1]["result"])
         trace.append({"step": "policy", "action": name, "allowed": prepared.allowed, "code": prepared.code})
         if not prepared.allowed:
             retry = _retry(state, name, prepared.reason) if prepared.code in CORRECTABLE_CODES else None
@@ -244,7 +253,9 @@ def make_gate_node(client: AsyncAnthropic, model: str, tools: Any, settings: Set
                 "gate_trace": trace,
             }
 
+        call_id = live.tool_started(name, args)
         result = tools.execute(name, args, key)
+        live.tool_finished(call_id, name, args, json.dumps(result))
         trace.append({"step": "executed" if result.get("ok") else "refused", "action": name, "key": key})
         recorded = _record({**state, "tool_results": tool_results}, result, name, args)
         return {**update, **recorded, "draft": result_message(result, bool(state.get("sandbox"))), "system_draft": True, "gate_trace": trace}
@@ -294,7 +305,9 @@ def make_confirm_node(client: AsyncAnthropic, model: str, thinking: bool = True)
 def make_execute_node(tools: Any):
     def execute(state: AgentState) -> dict[str, Any]:
         pending = state["pending_action"]
+        call_id = live.tool_started(pending["action"], pending["args"])
         result = tools.execute(pending["action"], pending["args"], pending["key"])
+        live.tool_finished(call_id, pending["action"], pending["args"], json.dumps(result))
         trace = list(state.get("gate_trace", []))
         trace.append({"step": "executed" if result.get("ok") else "refused", "action": pending["action"], "key": pending["key"]})
         recorded = _record(state, result, pending["action"], pending["args"])
@@ -325,7 +338,9 @@ def make_handoff_node(tools: Any):
                 "summary": f"{'Warranty or damage claim' if claim else 'Customer asked for a person'}: {said[:300]}",
                 "order_number": state.get("order_number") or "",
             }
+            call_id = live.tool_started("transfer_to_human", {})
             result = tools.execute("transfer_to_human", args)
+            live.tool_finished(call_id, "transfer_to_human", {}, json.dumps({"ok": bool(result.get("ok"))}))
             trace = list(state.get("gate_trace", []))
             trace.append({"step": "handoff_recorded", "ok": bool(result.get("ok"))})
             update.update({

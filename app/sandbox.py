@@ -19,6 +19,15 @@ class SessionLimitError(Exception):
 
 
 @dataclass
+class PreparedTurn:
+    graph: Any
+    inputs: dict[str, Any]
+    session: Session
+    reset: bool
+    now: datetime
+
+
+@dataclass
 class TurnResult:
     state: dict[str, Any]
     session: Session
@@ -80,21 +89,29 @@ class Sandbox:
         session = verify(token, self.key, now) if token else None
         return session or Session(), bool(token) and session is None
 
-    async def turn(self, history: list[dict[str, Any]], token: str | None) -> TurnResult:
+    def prepare(self, history: list[dict[str, Any]], token: str | None) -> PreparedTurn:
         now = datetime.now(timezone.utc)
         session, reset = self.open(token, now)
         if session.tokens_used >= self.settings.session_token_cap:
             raise SessionLimitError()
         tools = self.tools(self.backend(session.mutations))
         graph = build_graph(self.settings, self.store, tools, client=self.client)
-        state = await graph.ainvoke({
+        inputs = {
             "messages": history,
             "pending_action": self.checked_pending(session.pending_action, tools),
             "executed_actions": session.executed_actions,
             "verified_facts": session.verified_facts,
             "handoff": session.handoff,
             "sandbox": True,
-        })
+        }
+        return PreparedTurn(graph, inputs, session, reset, now)
+
+    @staticmethod
+    async def run(turn: PreparedTurn) -> dict[str, Any]:
+        return await turn.graph.ainvoke(turn.inputs)
+
+    def finish(self, turn: PreparedTurn, state: dict[str, Any]) -> TurnResult:
+        session, now = turn.session, turn.now
         mutations = self.new_mutations(state)
         session.mutations = session.mutations + mutations
         session.pending_action = state.get("pending_action")
@@ -102,4 +119,8 @@ class Sandbox:
         session.verified_facts = list(state.get("verified_facts") or [])
         session.handoff = state.get("handoff")
         session.tokens_used += sum(u["input_tokens"] + u["output_tokens"] for u in state.get("usage", []))
-        return TurnResult(state, session, issue(session, self.key, now), reset, [m["action"] for m in mutations])
+        return TurnResult(state, session, issue(session, self.key, now), turn.reset, [m["action"] for m in mutations])
+
+    async def turn(self, history: list[dict[str, Any]], token: str | None) -> TurnResult:
+        prepared = self.prepare(history, token)
+        return self.finish(prepared, await self.run(prepared))

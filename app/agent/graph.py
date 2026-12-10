@@ -8,6 +8,7 @@ from typing import Any
 from anthropic import AsyncAnthropic
 from langgraph.graph import END, START, StateGraph
 
+from app import live
 from app.agent.nodes.context import make_context_node
 from app.agent.nodes.gate import make_confirm_node, make_execute_node, make_gate_node, make_handoff_node, reconfirm_node
 from app.agent.nodes.order_tools import make_order_tools_node
@@ -23,18 +24,21 @@ from app.rag.vectorstore import VectorStore
 
 def _with_timing(state: AgentState, update: dict[str, Any] | None, node: str, started: float) -> dict[str, Any]:
     timing = {"node": node, "ms": round((time.perf_counter() - started) * 1000, 1)}
+    live.step_finished(node, timing["ms"])
     return {**(update or {}), "timings": list(state.get("timings", [])) + [timing]}
 
 
 def timed(node: str, fn: Callable[[AgentState], Any]) -> Callable[[AgentState], Any]:
     if asyncio.iscoroutinefunction(fn):
         async def run_async(state: AgentState) -> dict[str, Any]:
+            live.step_started(node)
             started = time.perf_counter()
             return _with_timing(state, await fn(state), node, started)
 
         return run_async
 
     def run(state: AgentState) -> dict[str, Any]:
+        live.step_started(node)
         started = time.perf_counter()
         return _with_timing(state, fn(state), node, started)
 

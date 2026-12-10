@@ -2,17 +2,18 @@
 
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
 from anthropic import AsyncAnthropic
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import agui
 from app.agent.graph import build_graph
 from app.config import get_settings
 from app.logs import log_event, request_cost, token_counts
@@ -40,6 +41,10 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     session_state: str | None = Field(default=None, max_length=32000)
+
+
+class StreamRequest(ChatRequest):
+    thread_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class ChatResponse(BaseModel):
@@ -104,38 +109,27 @@ def create_app(graph: Any = None, tools: ShopifyTools | None = None, sandbox: Sa
     def release_info() -> dict:
         return manifest
 
-    @app.post("/chat", response_model=ChatResponse)
-    async def chat(req: ChatRequest) -> Any:
-        trace = uuid.uuid4().hex[:16]
+    def new_log(**extra: Any) -> dict[str, Any]:
         mode = "sandbox" if app.state.sandbox is not None else "live"
-        log: dict[str, Any] = {"event": "chat", "trace": trace, "release": release, "mode": mode}
-        if req.messages[-1].role != "user":
-            return error_response(422, "bad_request", "The last message must be from the customer.", release)
+        return {"event": "chat", "trace": uuid.uuid4().hex[:16], "release": release, "mode": mode, **extra}
 
+    def checked_history(req: ChatRequest, log: dict[str, Any]) -> tuple[list[dict[str, Any]], JSONResponse | None]:
+        if req.messages[-1].role != "user":
+            return [], error_response(422, "bad_request", "The last message must be from the customer.", release)
         history = [m.model_dump() for m in req.messages][-settings.max_history_messages :]
         if sum(len(m["content"]) for m in history) > settings.max_conversation_chars:
             log_event(**log, status=413, error="conversation_too_long")
-            return error_response(413, "conversation_too_long", TOO_LONG_MESSAGE, release)
+            return [], error_response(413, "conversation_too_long", TOO_LONG_MESSAGE, release)
+        return history, None
 
-        started = time.perf_counter()
-        token, reset, writes, session = None, False, [], None
-        try:
-            if app.state.sandbox is not None:
-                turn = await app.state.sandbox.turn(history, req.session_state)
-                state, token, reset, writes, session = turn.state, turn.token, turn.reset, turn.writes, turn.session
-            else:
-                state = await app.state.graph.ainvoke({"messages": history})
-        except SessionLimitError:
-            log_event(**log, status=429, error="session_limit")
-            return error_response(429, "session_limit", SESSION_LIMIT_MESSAGE, release)
-        except Exception as e:
-            unavailable = model_unavailable(e)
-            log_event(**log, status=503 if unavailable else 500, error=type(e).__name__)
-            if unavailable:
-                return error_response(503, "model_unavailable", RESTING_MESSAGE, release)
-            return error_response(500, "internal", INTERNAL_MESSAGE, release)
-        latency = round(time.perf_counter() - started, 2)
+    def failure(e: Exception, log: dict[str, Any]) -> tuple[int, str, str]:
+        unavailable = model_unavailable(e)
+        log_event(**log, status=503 if unavailable else 500, error=type(e).__name__)
+        if unavailable:
+            return 503, "model_unavailable", RESTING_MESSAGE
+        return 500, "internal", INTERNAL_MESSAGE
 
+    def finish_turn(state: dict[str, Any], latency: float, log: dict[str, Any], token: str | None, reset: bool, writes: list[str], session: Any) -> ChatResponse | None:
         reply = state.get("response") or ""
         usage = state.get("usage", [])
         counts = token_counts(usage)
@@ -154,14 +148,14 @@ def create_app(graph: Any = None, tools: ShopifyTools | None = None, sandbox: Sa
             session_reset=reset,
         )
         if not reply:
-            return error_response(500, "internal", INTERNAL_MESSAGE, release)
+            return None
         return ChatResponse(
             response=reply,
             intent=intent,
             latency_s=latency,
             tokens=counts["input_tokens"] + counts["output_tokens"],
             release=release,
-            sandbox=mode == "sandbox",
+            sandbox=log["mode"] == "sandbox",
             session_state=token,
             session_reset=reset,
             pending=pending_view(state),
@@ -169,6 +163,86 @@ def create_app(graph: Any = None, tools: ShopifyTools | None = None, sandbox: Sa
             sources=cited_sources(state),
             trace=turn_trace(state),
         )
+
+    @app.post("/chat", response_model=ChatResponse)
+    async def chat(req: ChatRequest) -> Any:
+        log = new_log()
+        history, problem = checked_history(req, log)
+        if problem is not None:
+            return problem
+
+        started = time.perf_counter()
+        token, reset, writes, session = None, False, [], None
+        try:
+            if app.state.sandbox is not None:
+                turn = await app.state.sandbox.turn(history, req.session_state)
+                state, token, reset, writes, session = turn.state, turn.token, turn.reset, turn.writes, turn.session
+            else:
+                state = await app.state.graph.ainvoke({"messages": history})
+        except SessionLimitError:
+            log_event(**log, status=429, error="session_limit")
+            return error_response(429, "session_limit", SESSION_LIMIT_MESSAGE, release)
+        except Exception as e:
+            status, code, message = failure(e, log)
+            return error_response(status, code, message, release)
+        body = finish_turn(state, round(time.perf_counter() - started, 2), log, token, reset, writes, session)
+        return body if body is not None else error_response(500, "internal", INTERNAL_MESSAGE, release)
+
+    @app.post("/chat/stream", response_model=None)
+    async def chat_stream(req: StreamRequest) -> Any:
+        log = new_log(stream=True)
+        history, problem = checked_history(req, log)
+        if problem is not None:
+            return problem
+
+        prepared = None
+        if app.state.sandbox is not None:
+            try:
+                prepared = app.state.sandbox.prepare(history, req.session_state)
+            except SessionLimitError:
+                log_event(**log, status=429, error="session_limit")
+                return error_response(429, "session_limit", SESSION_LIMIT_MESSAGE, release)
+            graph, inputs = prepared.graph, prepared.inputs
+        else:
+            graph, inputs = app.state.graph, {"messages": history}
+        run_id = uuid.uuid4().hex
+        thread_id = req.thread_id or run_id
+
+        async def events() -> Any:
+            closed_early = True
+            try:
+                yield agui.encode(agui.run_started(thread_id, run_id))
+                started = time.perf_counter()
+                state: dict[str, Any] = {}
+                token, reset, writes, session = None, False, [], None
+                try:
+                    async with aclosing(graph.astream(inputs, stream_mode=["custom", "values"])) as chunks:
+                        async for mode, chunk in chunks:
+                            if mode == "values":
+                                state = chunk
+                                continue
+                            for event in agui.from_live(chunk):
+                                yield agui.encode(event)
+                    if prepared is not None:
+                        turn = app.state.sandbox.finish(prepared, state)
+                        token, reset, writes, session = turn.token, turn.reset, turn.writes, turn.session
+                except Exception as e:
+                    closed_early = False
+                    _, code, message = failure(e, log)
+                    yield agui.encode(agui.run_error(code, message))
+                    return
+                closed_early = False
+                body = finish_turn(state, round(time.perf_counter() - started, 2), log, token, reset, writes, session)
+                if body is None:
+                    yield agui.encode(agui.run_error("internal", INTERNAL_MESSAGE))
+                    return
+                for event in agui.finished(thread_id, run_id, body.model_dump(mode="json")):
+                    yield agui.encode(event)
+            finally:
+                if closed_early:
+                    log_event(**log, status=499, error="client_closed")
+
+        return StreamingResponse(events(), media_type=agui.CONTENT_TYPE, headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     if FRONTEND_DIR.is_dir():
         # mounted last so /health and /chat win, html=True serves index.html at /

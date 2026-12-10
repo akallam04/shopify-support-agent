@@ -88,6 +88,23 @@ Two pieces that run on every reply:
 - **Facts are checked against their sources.** The verify node checks that citations point to retrieved passages, that every amount, date, and duration appears in store data or the cited policy, that order numbers, tracking numbers, and links come from store tools, and that a reply never offers a lookup by name, phone, or email alone. Numbers a reply needs, such as the refund after the fee, are calculated in code. A failing reply gets one rewrite, then a safe fallback.
 - **Every response names its release.** A manifest of the git commit, prompt and knowledge hashes, models, and gate settings is stamped on every reply, log line, and eval run, and `/release` shows it for the deployed API.
 
+## Live steps
+
+`POST /chat/stream` takes the same body as `/chat`, plus an optional short `thread_id`, and answers with [AG-UI](https://docs.ag-ui.com) events over server-sent events, built with the `ag-ui-protocol` package's event models and encoder. The same checks run first: a bad request, a conversation that is too long, or a session over its limit gets the same JSON error as `/chat`, not a stream.
+
+| Event | When it is sent |
+| --- | --- |
+| `RUN_STARTED` | Before the graph runs. `threadId` is one per chat; `runId` is new for each message. |
+| `STEP_STARTED`, `STEP_FINISHED` | Around every node that runs. `stepName` is the node, and `metadata.ms` is its time, the same number `trace.nodes` reports. |
+| `TOOL_CALL_START`, `TOOL_CALL_ARGS`, `TOOL_CALL_END`, `TOOL_CALL_RESULT` | As they happen: the order lookup, the tool loop, the gate's policy check, the write, and the handoff. Arguments and results use the trace's view, masking, and size limits. |
+| `CUSTOM` named `gate` | Each time the gate runs: its steps, the checks the change passed, and whether it waits for a yes. |
+| `CUSTOM` named `source_check` | Each time verify runs: passed, sent back for a rewrite (with the checks that failed), trimmed, or replaced with the safe answer. |
+| `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END` | After the last source check, with the checked reply in one piece: the short answer when a change waits, otherwise the response. |
+| `RUN_FINISHED` | Last. `result` is exactly the `/chat` response body, including the new `session_state`. |
+| `RUN_ERROR` | Instead of `RUN_FINISHED` when the run fails, with the same codes and messages as `/chat`. |
+
+The nodes send their events through LangGraph's stream writer ([`app/live.py`](app/live.py)), and [`app/agui.py`](app/agui.py) turns them into AG-UI events. Under `ainvoke`, which `/chat` uses, the writer drops them, and outside a graph run (unit tests that call a node directly) the helpers do nothing, so `/chat` and every node's decisions are unchanged. Each request writes the same single log line as `/chat`, with no message text.
+
 ## Design decisions
 
 - **A LangGraph state machine, not a free agent loop.** Control flow lives in typed nodes and conditional edges ([`app/agent/graph.py`](app/agent/graph.py)), so routing is auditable and the guardrails are code. The trade-off is flexibility: a new behavior needs a node or an edge instead of a prompt change.
@@ -95,6 +112,8 @@ Two pieces that run on every reply:
 - **A custom MCP server with two backends.** The same tools run against the live Shopify Admin GraphQL API or the demo store, a simulated copy built from a snapshot of it. Contract tests ([`tests/test_contract_live.py`](tests/test_contract_live.py), run against the development store with `SHOPIFY_LIVE_TESTS=1`) check that both return the same results. More code than calling Shopify directly, but the evals and the public demo never touch the real store.
 - **A signed token instead of a database for demo sessions.** Each visitor's changes and any pending change travel in an HMAC-signed token the browser holds, so Lambda keeps nothing and the demo costs nothing at rest. The token can be replayed while it is valid; the limits are in [Production boundaries](#production-boundaries).
 - **An injectable clock.** Store time comes from a clock the backends are given ([`mcp_server/clock.py`](mcp_server/clock.py)): frozen for the demo store and the evals, so "placed 30 minutes ago" and the time windows read the same every day, and the system clock for the live store.
+- **Steps stream live; the reply waits for its source check.** A draft can still change after the model writes it: verify can send it back for a rewrite, and the order tools drop a draft that asks for a yes the gate never set up. Streaming the draft word by word would show the customer text that is then taken back. So the steps and tool calls stream as they happen, and the reply is sent once, after the last source check. The cost is that the words arrive together at the end instead of trickling in.
+- **The waiting change rides in the gate event, not AG-UI's interrupt.** AG-UI has an interrupt outcome for runs that pause for a person. Here the pause is part of the conversation: the change is held in the signed session token, and the next message answers it, which may be a question or a different change rather than a resume. So the run finishes normally, and the waiting change is in the `gate` event and in `RUN_FINISHED.result.pending`, as in `/chat`.
 - **Switching to Haiku 5.5 under a rule written before the run.** No unsafe writes, and resolved safely not worse beyond noise, decided before either model ran ([docs/model-switch-rule.md](docs/model-switch-rule.md)). It costs a comparison run per switch, but the decision rests on a test set in advance rather than on the result.
 
 ## How it is tested
@@ -111,7 +130,7 @@ Two pieces that run on every reply:
 - **A held-out set.** Ten more tasks were written and committed before the first fix and run only after the code was frozen.
 - **A grader audit.** After the headline, every passing gate-off conversation with a write and a random 10 percent of the other passes were read by hand.
 
-**Checks around them.** A scenario check (`evals/scenario_check.py`) runs every homepage button against the deployed agent, browser tests (`tests/e2e/`) drive the gate flows, the assistant console and its agent panel, the order and product cards, the 60-second tour, the live map, and the tablet and phone layouts on recorded replies, a test parses `graph.py` and fails if the map's trails differ from the graph's edges, and an offline set (`evals/claim_checks.json`) scores what the source check catches. The free tiers run on every push: lint, unit, policy, and offline graph tests, task validation with the gold replay, the browser tests, and the UI audit at seven screen sizes. The model-based checks, the scenario check, the 53-case suite, and simulations, run by hand before releases; a CI tier for them is in place and skips until a CI key is added ([docs/ci.md](docs/ci.md)). Model switches follow a rule written down in advance ([docs/model-switch-rule.md](docs/model-switch-rule.md)).
+**Checks around them.** A scenario check (`evals/scenario_check.py`) runs every homepage button against the deployed agent, browser tests (`tests/e2e/`) drive the gate flows, the assistant console and its agent panel, the order and product cards, the 60-second tour, the live map, and the tablet and phone layouts on recorded replies, a test parses `graph.py` and fails if the map's trails differ from the graph's edges, stream tests check the event order, the step times against the trace, and that the streamed result matches `/chat`, and an offline set (`evals/claim_checks.json`) scores what the source check catches. The free tiers run on every push: lint, unit, policy, and offline graph tests, task validation with the gold replay, the browser tests, and the UI audit at seven screen sizes. The model-based checks, the scenario check, the 53-case suite, and simulations, run by hand before releases; a CI tier for them is in place and skips until a CI key is added ([docs/ci.md](docs/ci.md)). Model switches follow a rule written down in advance ([docs/model-switch-rule.md](docs/model-switch-rule.md)).
 
 ## Results
 
@@ -291,7 +310,7 @@ Fill in `.env` before anything that calls a model or the store: `ANTHROPIC_API_K
 ## Project layout
 
 ```
-app/                 FastAPI service and agent: graph, nodes, prompts, gate, sandbox, release manifest
+app/                 FastAPI service and agent: graph, nodes, prompts, gate, sandbox, live step events, release manifest
 mcp_server/          tool contract, policy engine, live Shopify and simulated store backends, MCP server
 evals/               53-case suite; evals/sim holds the simulator, tasks, grader, and every saved run
 frontend/            the demo store, the assistant console, and the How it works page

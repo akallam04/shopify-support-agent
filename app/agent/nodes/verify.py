@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from app import live
 from app.agent.claims import Claim, attributed, claims_in, facts_in, sentences, supported
 from app.agent.evidence import Evidence, build_evidence
 from app.agent.prompts import (
@@ -292,6 +293,25 @@ def _fallback(checks: list[Check]) -> str:
 
 
 def verify_node(state: AgentState) -> dict[str, Any]:
+    update = check_draft(state)
+    live.source_checked(source_outcome(state, update), update.get("verify_checks") or [])
+    return update
+
+
+def source_outcome(state: AgentState, update: dict[str, Any]) -> str:
+    if state.get("hard_injection") or state.get("intent", "") in UNCHECKED_INTENTS:
+        return "not_needed"
+    if state.get("system_draft"):
+        return "store_built"
+    if update.get("verify_feedback"):
+        return "rewrite"
+    failed = [c["check"] for c in update.get("verify_checks") or [] if not c.get("ok")]
+    if not failed:
+        return "passed"
+    return "trimmed" if set(failed) == {"retraction"} else "fallback"
+
+
+def check_draft(state: AgentState) -> dict[str, Any]:
     draft = state.get("draft", "")
     intent = state.get("intent", "")
 

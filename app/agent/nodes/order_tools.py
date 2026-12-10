@@ -6,6 +6,7 @@ from typing import Any
 
 from anthropic import AsyncAnthropic
 
+from app import live
 from app.agent.prompts import (
     CONDITION_NOTE,
     CORRECTION_TEMPLATE,
@@ -112,7 +113,10 @@ def make_order_tools_node(client: AsyncAnthropic, model: str, tools: Any, settin
         args = {"order_number": number, "email": email}
         if any(c["name"] == LOOKUP and c["args"] == args for c in state.get("tool_results", [])):
             return []
-        return [{"name": LOOKUP, "args": args, "result": await tools.call(LOOKUP, args)}]
+        call_id = live.tool_started(LOOKUP, args)
+        result = await tools.call(LOOKUP, args)
+        live.tool_finished(call_id, LOOKUP, args, result)
+        return [{"name": LOOKUP, "args": args, "result": result}]
 
     async def order_tools(state: AgentState) -> dict[str, Any]:
         fresh = await lookup(state)
@@ -176,10 +180,13 @@ def make_order_tools_node(client: AsyncAnthropic, model: str, tools: Any, settin
             messages.append({"role": "assistant", "content": response.content})
             results_content = []
             for tu in tool_uses:
+                shown = dict(tu.input) if isinstance(tu.input, dict) else {}
+                call_id = live.tool_started(tu.name, shown)
                 if tu.name not in tools.tool_names or not isinstance(tu.input, dict):
                     result_text = json.dumps({"error": f"unknown tool {tu.name}"})
                 else:
                     result_text = await tools.call(tu.name, dict(tu.input))
+                live.tool_finished(call_id, tu.name, shown, result_text)
                 if tu.name in tools.write_tool_names:
                     outcome = json.loads(result_text)
                     executed.append(outcome)
