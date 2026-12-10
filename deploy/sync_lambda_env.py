@@ -1,4 +1,4 @@
-"""Copies named keys from .env into the Lambda's environment without printing any values.
+"""Copies named keys from .env into both Lambdas' environments without printing any values.
 
 Lambda replaces the whole variable map on every update, so this reads the current map,
 merges in the requested keys, and writes it back through a private temp file rather than
@@ -17,14 +17,14 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-FUNCTION = "aurora-support"
+FUNCTIONS = ("aurora-support", "aurora-support-stream")
 REGION = "us-east-1"
 LOCAL_ONLY_KEYS = frozenset({"SHOPIFY_WRITE_TOKEN", "SIM_USER_API_KEY"})
 
 
-def aws(*args: str) -> subprocess.CompletedProcess[str]:
+def aws(function: str, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["aws", "lambda", *args, "--function-name", FUNCTION, "--region", REGION],
+        ["aws", "lambda", *args, "--function-name", function, "--region", REGION],
         capture_output=True,
         text=True,
     )
@@ -76,17 +76,24 @@ def main(args: list[str]) -> int:
         print("\n".join(blocked))
         return 2
     keys = list(wanted)
+    results = [sync_function(function, keys, wanted) for function in FUNCTIONS]
+    return max(results)
 
-    current = aws("get-function-configuration", "--query", "Environment.Variables", "--output", "json")
+
+def sync_function(function: str, keys: list[str], wanted: dict[str, str]) -> int:
+    current = aws(function, "get-function-configuration", "--query", "Environment.Variables", "--output", "json")
     if current.returncode != 0:
-        print("could not read the Lambda configuration, check your AWS credentials")
+        if "ResourceNotFoundException" in current.stderr and function != FUNCTIONS[0]:
+            print(f"{function}: skipped, it does not exist yet")
+            return 0
+        print(f"{function}: could not read the Lambda configuration, check your AWS credentials")
         return 1
     variables: dict[str, str] = json.loads(current.stdout) or {}
     secrets = list(variables.values()) + list(wanted.values())
 
     changed = [k for k in keys if variables.get(k) != wanted[k]]
     if not changed:
-        print(f"already in sync: {', '.join(keys)}")
+        print(f"{function}: already in sync: {', '.join(keys)}")
         return 0
     variables.update({k: wanted[k] for k in changed})
 
@@ -96,6 +103,7 @@ def main(args: list[str]) -> int:
         with os.fdopen(fd, "w") as fh:
             json.dump({"Variables": variables}, fh)
         updated = aws(
+            function,
             "update-function-configuration",
             "--environment",
             f"file://{path}",
@@ -107,16 +115,16 @@ def main(args: list[str]) -> int:
     finally:
         Path(path).unlink(missing_ok=True)
     if updated.returncode != 0:
-        print("update failed: " + scrub(updated.stderr.strip(), secrets))
+        print(f"{function}: update failed: " + scrub(updated.stderr.strip(), secrets))
         return 1
 
     waited = subprocess.run(
-        ["aws", "lambda", "wait", "function-updated", "--function-name", FUNCTION, "--region", REGION],
+        ["aws", "lambda", "wait", "function-updated", "--function-name", function, "--region", REGION],
         capture_output=True,
         text=True,
     )
     state = "Successful" if waited.returncode == 0 else "still updating, check the console"
-    print(f"updated {', '.join(changed)} (values not shown), update {state}")
+    print(f"{function}: updated {', '.join(changed)} (values not shown), update {state}")
     return 0
 
 

@@ -1,0 +1,19 @@
+{
+  "openapi": "3.0.1",
+  "info": {"title": "aurora-support-stream-api", "version": "1.0"},
+  "paths": {
+    "/chat/stream": {
+      "post": {
+        "x-amazon-apigateway-integration": {"type": "aws_proxy", "httpMethod": "POST", "uri": "STREAM_URI", "responseTransferMode": "STREAM", "timeoutInMillis": 60000}
+      },
+      "options": {
+        "x-amazon-apigateway-integration": {"type": "aws_proxy", "httpMethod": "POST", "uri": "STREAM_URI", "responseTransferMode": "STREAM", "timeoutInMillis": 60000}
+      }
+    },
+    "/health": {
+      "get": {
+        "x-amazon-apigateway-integration": {"type": "aws_proxy", "httpMethod": "POST", "uri": "STREAM_URI", "responseTransferMode": "STREAM", "timeoutInMillis": 60000}
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Deployment
 
-The backend runs as a container image on AWS Lambda (arm64 / Graviton) behind an API Gateway HTTP API. The frontend is static files on Vercel. Lambda scales to zero, so idle cost is nothing.
+The backend runs as a container image on AWS Lambda (arm64 / Graviton) behind an API Gateway HTTP API, and the live steps stream runs from the same image on a second function behind a REST API ([Streaming path](#streaming-path)). The frontend is static files on Vercel. Lambda scales to zero, so idle cost is nothing.
 
 ## What runs where
 
@@ -149,6 +149,36 @@ Throttled responses (API Gateway 429, Lambda 503) come back without CORS headers
 browser sees them as network errors. The frontend therefore treats throttles, concurrency
 rejections, and network errors the same way: two retries with exponential backoff, then a
 "busy, please try again" message with a Try again button.
+
+## Streaming path
+
+The site shows the agent's steps as they happen through `POST /chat/stream` (see Live steps in the main README). An HTTP API cannot stream a response, so the stream has its own path next to the one above. The HTTP API, its function, and its throttling are unchanged.
+
+- **A second function, `aurora-support-stream`.** The same image and settings, plus `AWS_LWA_INVOKE_MODE=response_stream`, which makes the Web Adapter pass the response on as the app writes it instead of buffering it. Both functions hold the same `SESSION_SIGNING_KEY`, so a chat's session token works on either path. `CORS_ORIGINS` is the Vercel origin.
+- **A regional REST API, `aurora-support-stream-api`.** REST APIs can stream Lambda responses since November 2025. Its routes are `POST /chat/stream`, `GET /health`, and `OPTIONS /chat/stream` for the browser's CORS preflight, which the app answers from `CORS_ORIGINS`. Every route uses the streaming invoke URI (`.../2021-11-15/functions/<function-arn>/response-streaming-invocations`) with `responseTransferMode: STREAM`, defined in `deploy/stream-api.json`. The `prod` stage has the HTTP API's throttling: a burst of 5 requests, then 0.5 per second.
+
+One-time setup, from the repo root, after the current function runs an image that has `/chat/stream`:
+
+```
+sh deploy/create_stream_function.sh https://shopify-support-agent.vercel.app
+sh deploy/create_stream_api.sh
+sh deploy/keep_warm.sh
+```
+
+- `create_stream_function.sh` copies the current function's role, memory, timeout, image, and variables, adds the two above, and hands the variables to AWS through a private temp file, so secrets never reach a command line or the output.
+- `create_stream_api.sh` looks up the account at run time, imports the API (or overwrites it when it exists), deploys the `prod` stage, sets its throttling, and lets the API invoke the function. It prints the base URL for the `api-stream` meta tag in `frontend/index.html`.
+- `keep_warm.sh` keeps one schedule per function, both under the same role.
+
+After that, `deploy.sh` updates both functions with each new image and warms both `/health` endpoints, and `sync_lambda_env.py` updates both functions' variables.
+
+To see events arrive as they happen rather than all at the end:
+
+```
+curl -N -X POST <stream-base>/chat/stream -H "Content-Type: application/json" \
+  -d '{"messages":[{"role":"user","content":"Do you ship to Canada?"}]}'
+```
+
+At demo traffic the REST API stays inside API Gateway's free tier (1 million calls a month for the first 12 months), and the second function and its schedule inside the Lambda and Scheduler free tiers.
 
 ## Frontend deploy (Vercel)
 
