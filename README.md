@@ -109,6 +109,34 @@ The nodes send their events through LangGraph's stream writer ([`app/live.py`](a
 
 On the site, each message goes to `/chat/stream` first, and [`frontend/live.js`](frontend/live.js) reads the events as they arrive. The panel lights each step on the map as it starts, adds it to the step list with a running timer, shows each tool call while it waits for the result, and ticks off the gate's checks. The chat says what the agent is doing in plain words, such as "Looking up order #1022", and shows the order card as soon as the store answers, about a second before the reply text. If the stream cannot start (a network error, a busy API, or a response that is not a stream), the site sends the same message to `/chat` and shows the steps when the reply arrives. Once a run has started, a failure shows the error and a Try again button instead of sending the message again on its own, and New chat drops the rest of a stream that is still arriving. With reduced motion the steps appear without the walk or the timers. The 60-second tour replays its recorded replies through the same code, so its panel fills in the same way.
 
+## Use it from an AI chat app
+
+The MCP server runs on its own in any chat app that supports MCP, and an order lookup there comes with the same order card as the site. `get_order_status` links to `ui://aurora/order-card`, an [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) view that draws the status, the Placed, Shipped, Delivered timeline, the items, the total, and tracking from the tool's `structuredContent`. The view is one HTML file with its CSS and JavaScript inline ([`mcp_server/order_card.html`](mcp_server/order_card.html)). It loads nothing from the network, follows the app's light or dark theme, and has no buttons that change an order. Apps without MCP Apps support get the same result as JSON text.
+
+<img src="docs/mcp-app-order-card.png" width="560" alt="The order card for order #1001 inside basic-host, the MCP Apps reference host. Above it, the tool input with the order number and email. The card shows Order #1001, placed July 6, 2026, with a Shipped badge; a timeline with Placed and Shipped done and Delivered still to come; the two items, a Stormline Rain Jacket in M and a Wander Insulated Bottle 32oz in Slate; the total of 219.94 USD; a Track package link; and the UPS tracking number. Below it, the raw tool result." />
+
+To add it to Claude Desktop on the demo store, put this in `claude_desktop_config.json` with your path to this repository. It needs no keys: the demo store is a file in the repository, and the tools that change orders stay off unless `WRITE_ACTIONS` is set.
+
+```json
+{
+  "mcpServers": {
+    "aurora-outfitters": {
+      "command": "/path/to/shopify-support-agent/.venv/bin/python",
+      "args": ["-m", "mcp_server.server"],
+      "env": {
+        "PYTHONPATH": "/path/to/shopify-support-agent",
+        "STORE_BACKEND": "sim",
+        "SIM_SEED_PATH": "/path/to/shopify-support-agent/data/sim/seed.json"
+      }
+    }
+  }
+}
+```
+
+Then ask about an order from the demo store, for example: "Where is order #1001? The email on it is maya.thompson@example.com."
+
+For apps that connect over HTTP, `STORE_BACKEND=sim .venv/bin/python -m mcp_server.server --http` serves streamable HTTP at `http://127.0.0.1:3001/mcp` (`--port` changes the port). It listens on this computer only and answers browser requests only from localhost pages. The screenshot above is [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host), the MCP Apps reference host, connected this way. Tests check that the tool points at the view, that the view is served as `text/html;profile=mcp-app`, and, in Chromium and WebKit, that the view completes the handshake with a stand-in host, draws a real tool result, reports its height, and makes no network requests.
+
 ## Design decisions
 
 - **A LangGraph state machine, not a free agent loop.** Control flow lives in typed nodes and conditional edges ([`app/agent/graph.py`](app/agent/graph.py)), so routing is auditable and the guardrails are code. The trade-off is flexibility: a new behavior needs a node or an edge instead of a prompt change.
@@ -315,9 +343,9 @@ Fill in `.env` before anything that calls a model or the store: `ANTHROPIC_API_K
 
 ```
 app/                 FastAPI service and agent: graph, nodes, prompts, gate, sandbox, live step events, release manifest
-mcp_server/          tool contract, policy engine, live Shopify and simulated store backends, MCP server
+mcp_server/          tool contract, policy engine, live Shopify and simulated store backends, MCP server and its order card view
 evals/               53-case suite; evals/sim holds the simulator, tasks, grader, and every saved run
-frontend/            the demo store, the assistant console, and the How it works page
+frontend/            the demo store, the assistant console, the How it works page, and the page of the 42
 scripts/             snapshot export, site data export, live demo check, the demo GIF and tour recorder, the stream recorder, the UI audit
 deploy/              container, deploy script, AWS notes
 docs/                write-up, fix log, design plan, site audit

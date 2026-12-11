@@ -1,11 +1,18 @@
-"""MCP server exposing read-only store support tools over stdio, on the live or simulated backend.
+"""MCP server exposing read-only store support tools, on the live or simulated backend.
 
 Run from the repo root: .venv/bin/python -m mcp_server.server
 STORE_BACKEND=sim serves the simulated store from SIM_SEED_PATH instead of the live API.
 Any MCP host can consume this: our agent, the check script, or Claude Desktop.
+
+stdio is the default. --http serves streamable HTTP on 127.0.0.1 (port 3001, or --port), for
+hosts that connect over HTTP. get_order_status links to ui://aurora/order-card, an MCP Apps view
+that hosts which support MCP Apps draw from the tool's structured result; other hosts use the
+same result as JSON text.
 """
 
+import argparse
 import sys
+from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
@@ -21,6 +28,12 @@ from mcp_server.shopify_client import ShopifyClient
 from mcp_server.simdb import load_db
 
 mcp = FastMCP("aurora-outfitters-support")
+
+ORDER_CARD_URI = "ui://aurora/order-card"
+MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+ORDER_CARD_HTML = Path(__file__).with_name("order_card.html")
+HTTP_PORT = 3001
+LOCAL_ORIGIN = r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
 
 CancelReason = Literal[policy.CANCEL_REASONS]
 ReturnReason = Literal[policy.RETURN_REASONS]
@@ -61,7 +74,7 @@ def _store() -> StoreBackend:
     return _backend
 
 
-@mcp.tool()
+@mcp.tool(meta={"ui": {"resourceUri": ORDER_CARD_URI}, "ui/resourceUri": ORDER_CARD_URI})
 def get_order_status(order_number: str, email: str) -> dict[str, Any]:
     """Look up the status of one order, including fulfillment state and tracking.
 
@@ -73,6 +86,18 @@ def get_order_status(order_number: str, email: str) -> dict[str, Any]:
         email: The email address the order was placed with.
     """
     return tools.get_order_status(_store(), order_number, email)
+
+
+@mcp.resource(
+    ORDER_CARD_URI,
+    name="order_card",
+    title="Order card",
+    description="Read-only card for one order: status, timeline, items, total, and tracking.",
+    mime_type=MCP_APP_MIME_TYPE,
+    meta={"ui": {"prefersBorder": False}},
+)
+def order_card() -> str:
+    return ORDER_CARD_HTML.read_text(encoding="utf-8")
 
 
 @mcp.tool()
@@ -194,7 +219,26 @@ READ_TOOLS = (get_order_status, check_inventory)
 WRITE_TOOLS = (cancel_order, update_shipping_address, request_return, transfer_to_human)
 
 
+def http_app() -> Any:
+    from starlette.middleware.cors import CORSMiddleware
+
+    mcp.settings.stateless_http = True
+    app = mcp.streamable_http_app()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=LOCAL_ORIGIN,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+        expose_headers=["mcp-session-id", "mcp-protocol-version"],
+    )
+    return app
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Aurora Outfitters support tools over MCP.")
+    parser.add_argument("--http", action="store_true", help="serve streamable HTTP on 127.0.0.1 instead of stdio")
+    parser.add_argument("--port", type=int, default=HTTP_PORT, help=f"port for --http, default {HTTP_PORT}")
+    args = parser.parse_args()
     settings = get_settings()
     backend = _store()
     if settings.write_actions:
@@ -203,7 +247,13 @@ def main() -> None:
         for fn in WRITE_TOOLS:
             mcp.add_tool(fn)
     print(f"aurora support mcp server using the {backend.name} backend", file=sys.stderr)
-    mcp.run()
+    if not args.http:
+        mcp.run()
+        return
+    import uvicorn
+
+    print(f"serving streamable HTTP at http://127.0.0.1:{args.port}{mcp.settings.streamable_http_path}", file=sys.stderr)
+    uvicorn.run(http_app(), host="127.0.0.1", port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order status</title>
+<style>
+:root {
+  color-scheme: light;
+  --card: var(--color-background-primary, #ffffff);
+  --band: var(--color-background-secondary, #f7fafc);
+  --ink: var(--color-text-primary, #13202a);
+  --soft: var(--color-text-secondary, #475763);
+  --mute: var(--color-text-tertiary, #5f6e7a);
+  --line: var(--color-border-primary, #dde4ea);
+  --line-soft: var(--color-border-secondary, #e8edf1);
+  --dot: #8796a2;
+  --accent: #1f6fb2;
+  --accent-ink: #185a91;
+  --accent-soft: #e8f1fa;
+  --accent-line: #b5d2ee;
+  --done: #17775f;
+  --done-soft: #e7f5ef;
+  --done-line: #9fd3bf;
+  --wait: #8a5300;
+  --wait-soft: #fff4dd;
+  --wait-line: #e8c27a;
+  --plain-soft: #eef3f6;
+  --radius: var(--border-radius-lg, 16px);
+  --sans: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --card: var(--color-background-primary, #15273a);
+  --band: var(--color-background-secondary, #13202a);
+  --ink: var(--color-text-primary, #e6edf2);
+  --soft: var(--color-text-secondary, #c9d4dc);
+  --mute: var(--color-text-tertiary, #9fb0bd);
+  --line: var(--color-border-primary, #2c4256);
+  --line-soft: var(--color-border-secondary, #22364a);
+  --dot: #6d8296;
+  --accent: #3b8fe0;
+  --accent-ink: #a9cdf3;
+  --accent-soft: rgba(59, 143, 224, 0.18);
+  --accent-line: rgba(59, 143, 224, 0.5);
+  --done: #8ee6cd;
+  --done-soft: rgba(47, 208, 168, 0.12);
+  --done-line: rgba(47, 208, 168, 0.45);
+  --wait: #f6d58c;
+  --wait-soft: rgba(242, 196, 109, 0.12);
+  --wait-line: rgba(242, 196, 109, 0.5);
+  --plain-soft: rgba(255, 255, 255, 0.06);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body { padding: 3px; color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+h1, p, ol, ul { margin: 0; }
+.card { max-width: 560px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px 0; }
+.title { font-size: 18px; font-weight: 750; letter-spacing: -0.01em; line-height: 1.3; }
+.placed { margin-top: 2px; color: var(--soft); font-size: 14px; }
+.pill { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--plain-soft); color: var(--ink); font-size: 13px; font-weight: 650; line-height: 1.4; white-space: nowrap; }
+.pill::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill[data-tone="done"] { border-color: var(--done-line); background: var(--done-soft); color: var(--done); }
+.pill[data-tone="moving"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-ink); }
+.pill[data-tone="waiting"] { border-color: var(--wait-line); background: var(--wait-soft); color: var(--wait); }
+.pill[data-tone="closed"] { color: var(--soft); }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 16px 18px 0; padding: 0; list-style: none; }
+.step { position: relative; display: grid; align-content: start; gap: 1px; padding-top: 24px; }
+.step:not(:last-child)::after { content: ""; position: absolute; top: 7px; left: 22px; right: 6px; height: 2px; border-radius: 2px; background: var(--line); }
+.step.is-done.is-linked::after { background: var(--accent); }
+.step__dot { position: absolute; top: 1px; left: 0; width: 14px; height: 14px; border: 2px solid var(--dot); border-radius: 50%; background: var(--card); }
+.step.is-done .step__dot { border-color: var(--accent); background: var(--accent); }
+.step.is-now .step__dot { box-shadow: 0 0 0 4px var(--accent-soft); }
+.step__name { color: var(--mute); font-size: 14px; font-weight: 500; }
+.step.is-done .step__name { color: var(--ink); font-weight: 650; }
+.step__date { color: var(--soft); font-size: 12.5px; }
+.items { display: grid; gap: 10px; margin-top: 16px; padding: 14px 18px; list-style: none; border-block: 1px solid var(--line-soft); background: var(--band); }
+.item { display: grid; min-width: 0; }
+.item__name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.item__meta { color: var(--soft); font-size: 13.5px; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px 14px; }
+.total { display: flex; align-items: baseline; gap: 8px; color: var(--soft); font-size: 14px; }
+.total strong { color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+.track { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--accent-ink); font-size: 14px; font-weight: 650; text-decoration: none; }
+.track:hover { border-color: var(--accent-line); background: var(--accent-soft); }
+.track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.track svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.carrier { margin: -6px 18px 14px; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
+.notice { padding: 14px 18px; }
+.notice__title { font-size: 15px; font-weight: 650; }
+.notice__text { margin-top: 2px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+.card--quiet { border-style: dashed; }
+</style>
+</head>
+<body>
+<main id="root" aria-live="polite"></main>
+<script>
+(() => {
+  const PROTOCOL = "2026-01-26";
+  const STEPS = ["Placed", "Shipped", "Delivered"];
+  const TRUCK = '<path d="M3 6.5h11v9.5H3zM14 9.5h4l3 3.2V16h-7" /><circle cx="7" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" />';
+  const root = document.getElementById("root");
+  const pending = new Map();
+  let nextId = 1;
+  let hostCapabilities = {};
+  let hostContext = {};
+
+  const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const notify = (method, params) => post(params === undefined ? { method } : { method, params });
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      post({ id, method, params });
+    });
+
+  function el(tag, attrs = {}, kids = []) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key === "text") node.textContent = value;
+      else node.setAttribute(key, value);
+    }
+    for (const kid of kids) if (kid) node.append(kid);
+    return node;
+  }
+
+  function orderStatus(r) {
+    if (r.cancelled) return { label: "Cancelled", tone: "closed", at: 0 };
+    if (r.delivered_on) return { label: "Delivered", tone: "done", at: 2 };
+    if (r.fulfillment_status === "FULFILLED" || /^shipped/i.test(r.shipping || "")) return { label: "Shipped", tone: "moving", at: 1 };
+    if ((r.financial_status || "").toUpperCase() === "PENDING") return { label: "Payment pending", tone: "waiting", at: 0 };
+    return { label: "Not shipped yet", tone: "open", at: 0 };
+  }
+
+  const shortDate = (text) => String(text || "").split(", ").slice(0, 2).join(", ");
+
+  function steps(r, status) {
+    const dates = [shortDate(r.placed), "", r.delivered_on || ""];
+    const reached = (i) => !r.cancelled && i <= status.at;
+    return el(
+      "ol",
+      { class: "steps" },
+      STEPS.map((name, i) => {
+        const now = !r.cancelled && i === status.at;
+        const classes = ["step", reached(i) && "is-done", now && "is-now", reached(i) && reached(i + 1) && "is-linked"].filter(Boolean).join(" ");
+        return el("li", { class: classes, "aria-current": now ? "step" : null }, [
+          el("span", { class: "step__dot", "aria-hidden": "true" }),
+          el("span", { class: "step__name", text: name }),
+          dates[i] && reached(i) ? el("span", { class: "step__date", text: dates[i] }) : null,
+        ]);
+      }),
+    );
+  }
+
+  function trackLink(track) {
+    const link = el("a", { class: "track", href: track.url, target: "_blank", rel: "noopener noreferrer" });
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = TRUCK;
+    link.append(icon, el("span", { text: "Track package" }));
+    link.addEventListener("click", (event) => {
+      if (!hostCapabilities.openLinks) return;
+      event.preventDefault();
+      request("ui/open-link", { url: track.url }).catch(() => {});
+    });
+    return link;
+  }
+
+  function orderCard(r) {
+    const status = orderStatus(r);
+    const track = (r.tracking || []).find((t) => t && /^https:\/\//.test(t.url || ""));
+    const meta = (item) => [item.variant, `qty ${item.quantity}`].filter(Boolean).join(", ");
+    return el("section", { class: "card", "aria-labelledby": "order-title" }, [
+      el("div", { class: "head" }, [
+        el("div", {}, [
+          el("h1", { class: "title", id: "order-title", text: `Order ${r.order_number}` }),
+          r.placed ? el("p", { class: "placed", text: `Placed ${shortDate(r.placed)}` }) : null,
+        ]),
+        el("span", { class: "pill", "data-tone": status.tone, text: status.label }),
+      ]),
+      steps(r, status),
+      el(
+        "ul",
+        { class: "items", "aria-label": "Items" },
+        (r.items || []).map((item) => el("li", { class: "item" }, [el("span", { class: "item__name", text: item.title }), el("span", { class: "item__meta", text: meta(item) })])),
+      ),
+      el("div", { class: "foot" }, [el("p", { class: "total" }, [el("span", { text: "Total" }), el("strong", { text: r.total })]), track ? trackLink(track) : null]),
+      track ? el("p", { class: "carrier", text: `${track.carrier} tracking ${track.number}` }) : null,
+    ]);
+  }
+
+  function notice(title, text, quiet) {
+    return el("section", { class: `card${quiet ? " card--quiet" : ""}` }, [
+      el("div", { class: "notice" }, [el("p", { class: "notice__title", text: title }), text ? el("p", { class: "notice__text", text }) : null]),
+    ]);
+  }
+
+  const draw = (node) => root.replaceChildren(node);
+
+  function resultText(result) {
+    return (result.content || [])
+      .filter((block) => block && block.type === "text")
+      .map((block) => block.text)
+      .join("\n");
+  }
+
+  function showResult(result) {
+    if (!result) return;
+    if (result.isError) {
+      const text = resultText(result).replace(/^Error executing tool [\w-]+: /, "");
+      draw(notice("The lookup did not work", text || "The order tool returned an error."));
+      return;
+    }
+    let data = result.structuredContent;
+    if (!data) {
+      try {
+        data = JSON.parse(resultText(result));
+      } catch {
+        data = null;
+      }
+    }
+    if (!data || !data.found) {
+      draw(notice("No order found", (data && data.message) || "No order matched that order number and email address."));
+      return;
+    }
+    draw(orderCard(data));
+  }
+
+  function lookingUp(args) {
+    const number = args && typeof args.order_number === "string" ? args.order_number.trim() : "";
+    draw(notice(number ? `Looking up order ${number}` : "Looking up the order", "", true));
+  }
+
+  function applyContext(context) {
+    hostContext = { ...hostContext, ...context };
+    const html = document.documentElement;
+    if (context.theme === "light" || context.theme === "dark") {
+      html.setAttribute("data-theme", context.theme);
+      html.style.colorScheme = context.theme;
+    }
+    const variables = context.styles && context.styles.variables;
+    if (variables && typeof variables === "object") {
+      for (const [name, value] of Object.entries(variables)) {
+        if (!name.startsWith("--") || typeof value !== "string" || /url\(|@import/i.test(value)) continue;
+        html.style.setProperty(name, value);
+      }
+    }
+  }
+
+  function watchSize() {
+    let scheduled = false;
+    let lastWidth = 0;
+    let lastHeight = 0;
+    const send = () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        const html = document.documentElement;
+        const before = html.style.height;
+        html.style.height = "max-content";
+        const height = Math.ceil(html.getBoundingClientRect().height);
+        html.style.height = before;
+        const width = Math.ceil(window.innerWidth);
+        if (width === lastWidth && height === lastHeight) return;
+        lastWidth = width;
+        lastHeight = height;
+        notify("ui/notifications/size-changed", { width, height });
+      });
+    };
+    send();
+    const observer = new ResizeObserver(send);
+    observer.observe(document.documentElement);
+    observer.observe(document.body);
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+    const hasId = Object.prototype.hasOwnProperty.call(message, "id");
+    if (hasId && !message.method) {
+      const waiting = pending.get(message.id);
+      if (!waiting) return;
+      pending.delete(message.id);
+      if (message.error) waiting.reject(message.error);
+      else waiting.resolve(message.result);
+      return;
+    }
+    if (hasId) {
+      if (message.method === "ping" || message.method === "ui/resource-teardown") post({ id: message.id, result: {} });
+      else post({ id: message.id, error: { code: -32601, message: `Method not found: ${message.method}` } });
+      return;
+    }
+    const params = message.params || {};
+    if (message.method === "ui/notifications/tool-input") lookingUp(params.arguments);
+    else if (message.method === "ui/notifications/tool-result") showResult(params);
+    else if (message.method === "ui/notifications/tool-cancelled") draw(notice("The lookup was cancelled", "", true));
+    else if (message.method === "ui/notifications/host-context-changed") applyContext(params);
+  });
+
+  lookingUp(null);
+  request("ui/initialize", {
+    appCapabilities: {},
+    appInfo: { name: "aurora-order-card", version: "1.0.0" },
+    protocolVersion: PROTOCOL,
+  }).then(
+    (result) => {
+      hostCapabilities = (result && result.hostCapabilities) || {};
+      applyContext((result && result.hostContext) || {});
+      notify("ui/notifications/initialized");
+      watchSize();
+    },
+    () => watchSize(),
+  );
+})();
+</script>
+</body>
+</html>
