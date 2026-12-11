@@ -24,12 +24,14 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 from playwright.sync_api import Browser, Page, sync_playwright
+
+from scripts.local_server import LocalServer
 
 FRONTEND = Path("frontend")
 FIXTURES = json.loads(Path("tests/e2e/fixtures.json").read_text())
@@ -135,7 +137,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 @contextmanager
 def serve() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(FRONTEND)))
+    server = LocalServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(FRONTEND)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"

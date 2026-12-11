@@ -190,7 +190,7 @@ def test_the_header_button_opens_the_console_and_escape_returns_focus(browser: A
     page.click("#launcher")
     expect(page.locator("#chat[open] #welcome")).to_be_visible()
     assert page.evaluate("document.activeElement.id") == "input"
-    page.keyboard.press("Tab")
+    page.keyboard.press("Alt+Tab" if browser.browser_type.name == "webkit" else "Tab")
     assert page.evaluate("document.querySelector('#chat').contains(document.activeElement)")
     page.keyboard.press("Escape")
     expect(page.locator("#chat[open]")).to_have_count(0)

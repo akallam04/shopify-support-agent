@@ -1,11 +1,13 @@
 import functools
 import json
 import threading
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
+
+from scripts.local_server import LocalServer
 
 playwright = pytest.importorskip("playwright.sync_api")
 expect = playwright.expect
@@ -22,17 +24,11 @@ class Quiet(SimpleHTTPRequestHandler):
 
 @pytest.fixture(scope="module")
 def static_site() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory="frontend"))
+    server = LocalServer(("127.0.0.1", 0), functools.partial(Quiet, directory="frontend"))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
 
-
-@pytest.fixture(autouse=True)
-def close_pages(browser: Any) -> Iterator[None]:
-    yield
-    for context in browser.contexts:
-        context.close()
 
 
 def visit(browser: Any, site: str, path: str = "/the-42.html", **context: Any) -> Any:
@@ -130,10 +126,11 @@ def test_a_shared_link_opens_its_pair_with_the_list_scrolled_to_it(browser: Any,
 
 def test_on_a_phone_the_two_sides_stack_and_nothing_scrolls_sideways(browser: Any, static_site: str) -> None:
     page = visit(browser, static_site, "/the-42.html#cancel-two-items-try-2", **PHONE)
-    prompt = page.locator(".side--prompt").bounding_box()
-    code = page.locator(".side--code").bounding_box()
-    assert code["y"] >= prompt["y"] + prompt["height"]
-    assert abs(code["x"] - prompt["x"]) < 1 and abs(code["width"] - prompt["width"]) < 1
+    below, left, width = page.evaluate(
+        "(() => { const a = document.querySelector('.side--prompt').getBoundingClientRect(), b = document.querySelector('.side--code').getBoundingClientRect();"
+        " return [b.top - a.bottom, Math.abs(b.left - a.left), Math.abs(b.width - a.width)]; })()"
+    )
+    assert below >= 0 and left < 1 and width < 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator('#index [data-pair="cancel-two-items-try-3"]').click()
     expect(page.locator(".pair__title")).to_be_focused()

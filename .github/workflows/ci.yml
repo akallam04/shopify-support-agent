@@ -35,7 +35,11 @@ jobs:
 
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -45,13 +49,14 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - name: Install the headless browser
-        run: python -m playwright install --with-deps chromium-headless-shell
+        run: python -m playwright install --with-deps ${{ matrix.browser == 'chromium' && 'chromium-headless-shell' || 'webkit' }}
       - name: Browser tests on recorded replies
-        run: python -m pytest -q tests/e2e
+        run: python -m pytest -q tests/e2e --browser ${{ matrix.browser }}
       - name: UI audit at seven screen sizes
+        if: matrix.browser == 'chromium'
         run: python -m scripts.ui_audit --out audit-screenshots --fail
       - name: Keep the audit screenshots when it fails
-        if: failure()
+        if: failure() && matrix.browser == 'chromium'
         uses: actions/upload-artifact@v4
         with:
           name: ui-audit
