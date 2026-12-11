@@ -323,6 +323,7 @@ Fill in `.env` before anything that calls a model or the store: `ANTHROPIC_API_K
 - **Deploy:** `sh deploy/deploy.sh` builds the image tagged with the commit, updates the Lambda function, and warms it. The function holds only a read-only Shopify token.
 - **The tour and the GIF above:** `.venv/bin/python -m scripts.record_demo` records one return and a yes on the deployed API, saves it for the 60-second tour, and plays the same conversation on the local site to record `docs/demo.gif`, so the two always show the same release. `--gif-only` rebuilds the GIF without an API call.
 - **Screenshots of every page and state:** `.venv/bin/python -m scripts.ui_audit` captures the site at seven sizes, from 320-pixel phones to 1366 by 768 and 1440 by 900 laptops, from recorded replies and lists any sideways scroll, clipped text, or overlap.
+- **Link preview images:** `.venv/bin/python -m scripts.make_og` rebuilds `frontend/og.png` and `frontend/og-42.png` at 1200 by 630 from the local site and recorded replies, with the result read from `frontend/data/results.json`.
 
 ## Limitations
 
