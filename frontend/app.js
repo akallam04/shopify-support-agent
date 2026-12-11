@@ -1,5 +1,7 @@
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 const API_BASE = LOCAL ? "" : document.querySelector('meta[name="api-base"]')?.content || "";
+const STREAM_META = document.querySelector('meta[name="api-stream"]')?.content || "";
+const API_STREAM = STREAM_META ? (LOCAL ? "" : STREAM_META.replace(/\/+$/, "")) : null;
 
 const $ = (id) => document.getElementById(id);
 const chatEl = $("chat");
@@ -169,6 +171,7 @@ async function warmUp() {
   setStatus("waking", "Waking up");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
+  if (API_STREAM !== null && API_STREAM !== API_BASE) fetch(`${API_STREAM}/health`, { signal: controller.signal }).catch(() => {});
   try {
     const res = await fetch(`${API_BASE}/health`, { signal: controller.signal });
     if (!res.ok) throw new Error(`health ${res.status}`);
@@ -360,26 +363,137 @@ function setInsideText(strip, now, state) {
   chatEl.dataset.inside = state;
 }
 
+const STEPS_TITLES = { last: "Steps of the last reply", live: "Steps as they run", earlier: "Steps of an earlier reply" };
+let panelRun = null;
+
+function stepsTitle(kind) {
+  $("agentStepsTitle").textContent = STEPS_TITLES[kind];
+}
+
+function stopPanelRun() {
+  panelRun?.cancel();
+  panelRun = null;
+}
+
 function insideIdle() {
+  stopPanelRun();
   agentMap?.reset();
+  stepsTitle("last");
   $("agentSteps").replaceChildren(el("p", { class: "agent__empty", text: "Send a message. Each step the agent runs shows here, with its timing and any tool calls." }));
   $("agentOrder").replaceChildren(...buildOrderState(null));
   setInsideText("", "The agent's steps", "idle");
 }
 
 function insideSending() {
+  stopPanelRun();
   insideUsed = true;
   trail?.sending();
   agentMap?.sending();
-  $("agentSteps").replaceChildren(el("p", { class: "agent__empty", text: "Working on your message. The steps show here when the reply comes back." }));
+  stepsTitle("last");
+  const note = API_STREAM === null ? "Working on your message. The steps show here when the reply comes back." : "Working on your message. Each step shows here as it starts.";
+  $("agentSteps").replaceChildren(el("p", { class: "agent__empty", text: note }));
   setInsideText("Thinking", "Thinking", "sending");
 }
 
 function insideFailed() {
+  stopPanelRun();
   trail?.reset();
   agentMap?.reset();
+  stepsTitle("last");
   $("agentSteps").replaceChildren(el("p", { class: "agent__empty", text: "That reply did not come through, so there are no steps to show." }));
-  setInsideText("No steps, the reply did not come through", "No reply", "idle");
+  setInsideText("No steps, the reply did not come through", "No reply", "failed");
+}
+
+const GATE_MAP_STATES = { wait: "wait", stop: "stop", hold: "hold" };
+
+function panelVisible() {
+  return chatEl.classList.contains("is-open") && (WIDE.matches || chatEl.classList.contains("is-inside"));
+}
+
+function revealRow(row) {
+  if (!panelVisible()) return;
+  const body = $("agentBody");
+  const box = body.getBoundingClientRect();
+  const top = box.top + (WIDE.matches && chatEl.dataset.inside === "live" ? $("agentTrail").offsetHeight : 0);
+  const r = row.getBoundingClientRect();
+  const by = Math.min(r.bottom + 16 - box.bottom, r.top - 12 - top);
+  if (by > 0) body.scrollTo({ top: body.scrollTop + by, behavior: REDUCED_MOTION.matches ? "auto" : "smooth" });
+}
+
+function insideLive(tag) {
+  stopPanelRun();
+  insideUsed = true;
+  stepsTitle("live");
+  const timeline = createTimeline($("agentSteps"), { live: true });
+  timeline.onRow = revealRow;
+  $("agentBody").scrollTop = 0;
+  agentMap?.begin(tag, Live.statusFor("guard"));
+  setInsideText("Starting", "Now: starting", "live");
+  const steps = timelineHandlers(timeline);
+  const run = {
+    timeline,
+    onSay: null,
+    stop: null,
+    say(line) {
+      agentMap?.status(line);
+      run.onSay?.(line);
+    },
+    step(id, raw) {
+      steps.step(id, raw);
+      agentMap?.stepStarted(id);
+      const label = TrailMap.NODES[id]?.label || id;
+      setInsideText(`Now: ${label}`, `Now: ${label}`, "live");
+      run.say(Live.statusFor(id));
+    },
+    stepDone(id, raw, ms) {
+      steps.stepDone(id, raw, ms);
+      agentMap?.stepFinished(id, ms);
+    },
+    tool(call) {
+      steps.tool(call);
+      if (call.name === "get_order_status") run.say(Live.statusFor(call.step, call));
+    },
+    toolResult(r) {
+      steps.toolResult(r);
+      if (r.name !== "get_order_status" || !r.result || typeof r.result !== "object" || !r.result.found) return;
+      currentOrder = { number: r.result.order_number, result: r.result, change: null };
+      $("agentOrder").replaceChildren(...buildOrderState(currentOrder));
+    },
+    gate(value) {
+      steps.gate(value);
+      const [state] = gateState(value);
+      if (GATE_MAP_STATES[state]) agentMap?.mark("gate", GATE_MAP_STATES[state]);
+    },
+    sourceCheck(value) {
+      steps.sourceCheck(value);
+    },
+    cancel() {
+      run.stop?.();
+      timeline.stop();
+    },
+  };
+  panelRun = run;
+  return run;
+}
+
+function insideFinish(data, run, tag = "Your last message") {
+  run.stop?.();
+  run.timeline.end(data);
+  agentMap?.end(data, tag);
+  trail?.play(data, tag, { animate: false });
+  trackOrder(data);
+  $("agentOrder").replaceChildren(...buildOrderState(currentOrder));
+  const summary = insideSummary(data);
+  setInsideText(summary.strip, summary.now, "shown");
+  stepsTitle("last");
+  if (panelVisible()) $("agentBody").scrollTo({ top: 0, behavior: REDUCED_MOTION.matches ? "auto" : "smooth" });
+  if (panelRun === run) panelRun = null;
+}
+
+function replayInside(data, tag) {
+  const run = insideLive(tag);
+  const feed = Live.createRun({ ...run, finish: (result) => insideFinish(result, run, tag) });
+  run.stop = Live.playEvents(Live.eventsFromReply(data), (event) => feed.push(event), { instant: REDUCED_MOTION.matches });
 }
 
 function trackOrder(data) {
@@ -400,9 +514,11 @@ function trackOrder(data) {
 }
 
 function insideShow(data, tag) {
+  stopPanelRun();
   insideUsed = true;
   trail?.play(data, tag);
   agentMap?.play(data, tag);
+  stepsTitle("last");
   if (data.trace) $("agentSteps").replaceChildren(...buildTimeline(data));
   trackOrder(data);
   $("agentOrder").replaceChildren(...buildOrderState(currentOrder));
@@ -527,10 +643,17 @@ function sourceChips(ids, sources) {
   return [row, panel];
 }
 
-function addAgentText(text, failed = false, sources = []) {
+function reuseBlock(msg, extra, ...content) {
+  msg.className = `msg msg--agent${msg.classList.contains("msg--first") ? " msg--first" : ""}${extra}`;
+  msg.removeAttribute("role");
+  msg.replaceChildren(...content);
+  return msg;
+}
+
+function addAgentText(text, failed = false, sources = [], into = null) {
   const { clean, ids } = cleanText(text);
   const bubble = el("div", { class: "bubble" });
-  const msg = agentBlock(bubble, failed ? " msg--failed" : "");
+  const msg = into ? reuseBlock(into, failed ? " msg--failed" : "", bubble) : agentBlock(bubble, failed ? " msg--failed" : "");
   if (failed || REDUCED_MOTION.matches) linkify(bubble, clean);
   else {
     const words = streamInto(bubble, clean);
@@ -561,34 +684,79 @@ function settlePending(trace) {
 
 let lastReveal = 0;
 
-function addAgent(data) {
+function showReplySteps(data, button) {
+  const buttons = [...logEl.querySelectorAll(".msg__meta--btn")];
+  const latest = button === buttons[buttons.length - 1];
+  stopPanelRun();
+  agentMap?.play(data, latest ? "Your last message" : "An earlier message", { animate: false });
+  stepsTitle(latest ? "last" : "earlier");
+  $("agentSteps").replaceChildren(...buildTimeline(data));
+  $("agentBody").scrollTop = 0;
+  for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+  if (!WIDE.matches) setInside(true);
+}
+
+function metaLine(data) {
+  const took = data.latency_s < 0.1 ? "under 0.1s" : `${data.latency_s.toFixed(1)}s`;
+  const label = `${INTENT_LABELS[data.intent] || "Answer"}, ${took}`;
+  const parts = [el("p", { class: "msg__meta msg__meta--text", text: label })];
+  if (!data.trace) return parts;
+  const button = el("button", { class: "msg__meta msg__meta--btn", type: "button", "aria-pressed": "true", "aria-label": `${label}. Show this reply's steps in the panel` }, [
+    el("span", { text: label }),
+    el("span", { class: "msg__steps", "aria-hidden": "true", text: "Steps" }),
+  ]);
+  button.disabled = inputEl.disabled;
+  button.addEventListener("click", () => showReplySteps(data, button));
+  for (const b of logEl.querySelectorAll(".msg__meta--btn")) b.setAttribute("aria-pressed", "false");
+  parts.push(button);
+  return parts;
+}
+
+function addAgent(data, live = null) {
   noteChange(data);
   settlePending(data.trace);
+  let spare = live?.block?.isConnected ? live.block : null;
+  let early = live?.orderBlock?.isConnected ? live.orderBlock : null;
+  const take = () => {
+    const block = spare;
+    spare = null;
+    return block;
+  };
+  const cardBlock = (content) => {
+    const reuse = take();
+    return reuse ? reuseBlock(reuse, " msg--card", content) : agentBlock(content, " msg--card");
+  };
   const blocks = [];
+  let kept = null;
   if (data.pending) {
-    if (data.lead) blocks.push(addAgentText(data.lead, false, data.sources));
+    if (data.lead) blocks.push(addAgentText(data.lead, false, data.sources, take()));
     const card = buildConfirmCard(data.pending, send);
-    blocks.push(agentBlock(card, " msg--card"));
+    blocks.push(cardBlock(card));
     openCard = card;
   } else {
     const kind = data.trace ? outcomeKind(data.trace) : null;
-    if (kind) blocks.push(agentBlock(buildOutcome(kind, cleanText(data.response).clean), " msg--card"));
+    if (kind) blocks.push(cardBlock(buildOutcome(kind, cleanText(data.response).clean)));
     else {
-      blocks.push(addAgentText(data.response, false, data.sources));
+      blocks.push(addAgentText(data.response, false, data.sources, take()));
       const order = lastLookup(data);
-      if (order) blocks.push(agentBlock(buildOrderCard(order), " msg--card"));
+      if (order && early) {
+        kept = early;
+        early = null;
+        blocks.push(kept);
+      } else if (order) blocks.push(agentBlock(buildOrderCard(order), " msg--card"));
       const picks = productPicks(data);
       if (picks.length) blocks.push(agentBlock(buildProductCards(picks, addToCart), " msg--card"));
     }
   }
+  early?.remove();
+  take()?.remove();
   const reveal = parseInt(blocks[0].style.getPropertyValue("--reveal"), 10) || 0;
   const last = blocks[blocks.length - 1];
   if (reveal) {
-    for (const block of blocks.slice(1)) block.style.setProperty("--after", `${reveal}ms`);
+    for (const block of blocks.slice(1)) if (block !== kept) block.style.setProperty("--after", `${reveal}ms`);
     last.style.setProperty("--reveal", `${reveal}ms`);
   }
-  const took = data.latency_s < 0.1 ? "under 0.1s" : `${data.latency_s.toFixed(1)}s`;
-  last.append(el("p", { class: "msg__meta", text: `${INTENT_LABELS[data.intent] || "Answer"}, ${took}` }));
+  last.append(...metaLine(data));
   lastReveal = reveal;
   if (data.trace) {
     const brain = buildBrain(data);
@@ -621,7 +789,7 @@ function setBusy(busy) {
   sendEl.disabled = busy;
   if (busy) chatEl.dataset.busy = "";
   else delete chatEl.dataset.busy;
-  for (const b of logEl.querySelectorAll(".confirm__actions button, .starter, #actions button")) b.disabled = busy;
+  for (const b of logEl.querySelectorAll(".confirm__actions button, .starter, #actions button, .msg__meta--btn")) b.disabled = busy;
   if (busy) setStatus("waking", warm ? "Thinking" : "Waking up");
   else if (warm) setStatus("ready", "Ready");
   const active = document.activeElement;
@@ -657,6 +825,91 @@ async function send(text) {
   await deliver(text);
 }
 
+class StreamUnavailable extends Error {}
+
+async function openStream(signal) {
+  const body = JSON.stringify({ messages: history, session_state: sessionState });
+  let res;
+  try {
+    res = await fetch(`${API_STREAM}/chat/stream`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body, signal });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    throw new StreamUnavailable("network");
+  }
+  if (res.ok && (res.headers.get("content-type") || "").startsWith("text/event-stream") && res.body) return res;
+  const problem = await res.json().catch(() => null);
+  if (problem && FINAL_ERRORS.has(problem.error)) throw new FinalError(problem.error, problem.message);
+  if (problem && problem.error && res.status < 500 && res.status !== 429) throw new Error(`request failed (${res.status})`);
+  throw new StreamUnavailable(`status ${res.status}`);
+}
+
+function liveReply(request, stopTyping) {
+  const reply = { block: null, orderBlock: null, panel: null };
+  let status = null;
+  let settle = null;
+  const result = new Promise((resolve, reject) => {
+    settle = { resolve, reject };
+  });
+  result.catch(() => {});
+  const say = (line) => {
+    if (!status || status.textContent === line) return;
+    const next = el("span", { class: "live-status", text: line });
+    status.replaceWith(next);
+    status = next;
+  };
+  const feed = Live.createRun({
+    start() {
+      stopTyping();
+      reply.panel = insideLive("Live");
+      reply.panel.onSay = say;
+      status = el("span", { class: "live-status", text: Live.statusFor("guard") });
+      reply.block = agentBlock(el("div", { class: "bubble bubble--live" }, [el("span", { class: "live-dot", "aria-hidden": "true" }), status]), " msg--live");
+      reply.block.setAttribute("role", "status");
+      scrollLog();
+    },
+    step: (id, raw) => reply.panel.step(id, raw),
+    stepDone: (id, raw, ms) => reply.panel.stepDone(id, raw, ms),
+    tool: (call) => reply.panel.tool(call),
+    toolResult(r) {
+      reply.panel.toolResult(r);
+      if (r.name !== "get_order_status" || !r.result || typeof r.result !== "object" || !r.result.found) return;
+      const card = buildOrderCard(r.result);
+      if (reply.orderBlock) reply.orderBlock.replaceChildren(card);
+      else reply.orderBlock = agentBlock(card, " msg--card");
+      scrollLog();
+    },
+    gate: (value) => reply.panel.gate(value),
+    sourceCheck: (value) => reply.panel.sourceCheck(value),
+    finish: (data) => settle.resolve(data),
+    error: (e) => settle.reject(FINAL_ERRORS.has(e.code) ? new FinalError(e.code, e.message) : new Error(e.message || "the run failed")),
+  });
+  reply.read = async () => {
+    const res = await openStream(request.signal);
+    try {
+      await Live.readEvents(res.body, (event) => {
+        if (!request.isCurrent()) return false;
+        feed.push(event);
+        return feed.state !== "done";
+      });
+    } catch (err) {
+      if (feed.state === "new" && !request.signal.aborted) throw new StreamUnavailable("the stream broke before the run started");
+      throw err;
+    }
+    if (feed.state === "new" && request.isCurrent()) throw new StreamUnavailable("the stream ended before the run started");
+    if (feed.state !== "done") throw new Error("the stream ended before the reply");
+    return result;
+  };
+  reply.discard = () => {
+    reply.panel?.cancel();
+    if (reply.block) turnHasAvatar = false;
+    reply.block?.remove();
+    reply.orderBlock?.remove();
+    reply.block = null;
+    reply.orderBlock = null;
+  };
+  return reply;
+}
+
 async function deliver(text) {
   const request = conversation.begin();
   history.push({ role: "user", content: text });
@@ -664,8 +917,19 @@ async function deliver(text) {
   const stopTyping = showTyping();
   trailUsed = true;
   insideSending();
+  let live = null;
   try {
-    const data = await postWithRetry(request.signal);
+    let data = null;
+    if (API_STREAM !== null) {
+      live = liveReply(request, stopTyping);
+      try {
+        data = await live.read();
+      } catch (err) {
+        if (!(err instanceof StreamUnavailable)) throw err;
+        live = null;
+      }
+    }
+    if (!data) data = await postWithRetry(request.signal);
     await Promise.race([loadCatalog(), wait(1500)]);
     stopTyping();
     if (!request.isCurrent()) return;
@@ -674,15 +938,22 @@ async function deliver(text) {
     if (data.session_reset) {
       resetOrders();
       currentOrder = null;
-      addAgentText(RESET_NOTE);
+      const note = addAgentText(RESET_NOTE);
+      if (live?.block) {
+        live.block.before(note);
+        live.block.classList.remove("msg--first");
+        note.classList.add("msg--first");
+      }
     }
-    insideShow(data);
-    addAgent(data);
+    if (live) insideFinish(data, live.panel);
+    else insideShow(data);
+    addAgent(data, live);
     history.push({ role: "assistant", content: data.response });
     renderActions(data);
   } catch (err) {
     stopTyping();
     if (!request.isCurrent()) return;
+    live?.discard();
     history.pop();
     let message = ERROR_MESSAGE;
     if (!navigator.onLine) message = OFFLINE_MESSAGE;

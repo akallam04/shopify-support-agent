@@ -5,18 +5,21 @@
 Chat replies come from tests/e2e/fixtures.json, so nothing reaches the API. The sizes run from a
 320-pixel phone to 1366 by 768 and 1440 by 900 laptops. The states cover the store, the assistant
 console with its agent panel (beside the chat on a laptop, a drawer on a tablet, and a strip that
-opens a sheet on a phone), the reply cards, errors, the tour, and the How it works page. Writes one
-PNG per state and width, a contact sheet per state with every width side by side, and report.json
-with each problem found: sideways scroll, text outside its box, clipped text, overlapping parts of
-the header, the chat or the agent panel, a panel that does not fit the screen, tables wider than
-their box, and a tour card that is not fully visible on a laptop. With --fail it exits with an error
-when any problem is found, which is how CI runs it.
+opens a sheet on a phone), the reply cards, errors, the tour, the How it works page, and two replies
+caught while their steps are still running. Those two come from tests/e2e/streams.json, sent as an
+event stream that pauses at a chosen event while the screenshot is taken. Writes one PNG per state
+and width, a contact sheet per state with every width side by side, and report.json with each
+problem found: sideways scroll, text outside its box, clipped text, overlapping parts of the header,
+the chat or the agent panel, a console scrolled out of place, a panel that does not fit the screen,
+tables wider than their box, and a tour card that is not fully visible on a laptop. With --fail it
+exits with an error when any problem is found, which is how CI runs it.
 """
 
 import argparse
 import functools
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +31,8 @@ from playwright.sync_api import Browser, Page, sync_playwright
 
 FRONTEND = Path("frontend")
 FIXTURES = json.loads(Path("tests/e2e/fixtures.json").read_text())
+STREAMS = json.loads(Path("tests/e2e/streams.json").read_text())["streams"]
+HOLDS: dict[str, threading.Event] = {}
 WIDTHS = (320, 375, 390, 768, 1024, 1366, 1440)
 HEIGHTS = {320: 568, 375: 812, 390: 844, 768: 1024, 1024: 768, 1366: 768, 1440: 900}
 HEALTH = {"status": "ok", "release": "audit"}
@@ -79,6 +84,7 @@ CHECK_JS = """
   };
   const chat = document.querySelector("#chat[open]");
   if (chat) {
+    if (chat.scrollTop || chat.scrollLeft) problems.push({ kind: "console shifted", detail: `scrolled ${chat.scrollTop}px down and ${chat.scrollLeft}px across` });
     for (const part of ["#chatMain", ".chat__head", "#agentPanel", ".agent__head"]) overlaps(chat.querySelector(part));
     const panel = chat.querySelector("#agentPanel");
     if (panel.checkVisibility({ visibilityProperty: true })) {
@@ -94,9 +100,35 @@ CHECK_JS = """
 """
 
 
+def event_key(event: dict[str, Any]) -> str:
+    return f"{event['type']}:{event.get('stepName') or event.get('toolCallName') or event.get('name') or ''}"
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args: Any) -> None:
         pass
+
+    def do_POST(self) -> None:
+        cookies = dict(part.strip().partition("=")[::2] for part in (self.headers.get("Cookie") or "").split(";") if "=" in part)
+        hold = cookies.get("hold", "")
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        said = [m["content"] for m in body.get("messages", []) if m.get("role") == "user"]
+        stream = next((s for s in STREAMS.values() if said == [s["ask"]]), None)
+        if self.path != "/chat/stream" or not hold or stream is None:
+            self.send_error(501)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            for item in stream["events"]:
+                if event_key(item["event"]) == hold:
+                    HOLDS.setdefault(hold, threading.Event()).wait(30)
+                self.wfile.write(f"data: {json.dumps(item['event'])}\n\n".encode())
+                self.wfile.flush()
+                time.sleep(0.03)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 
 @contextmanager
@@ -118,9 +150,12 @@ def recorded(messages: list[dict[str, str]]) -> dict[str, Any]:
     raise KeyError(said[-1])
 
 
-def open_page(browser: Browser, site: str, width: int, path: str = "/", health: bool = True, chat_ok: bool = True, block: str = "") -> Page:
+def open_page(browser: Browser, site: str, width: int, path: str = "/", health: bool = True, chat_ok: bool = True, block: str = "", hold: str = "") -> Page:
     phone = width < 768
     page = browser.new_context(viewport={"width": width, "height": HEIGHTS[width]}, is_mobile=phone, has_touch=phone).new_page()
+    if hold:
+        HOLDS[hold] = threading.Event()
+        page.context.add_cookies([{"name": "hold", "value": hold, "url": site}])
     page.route("**/health", lambda route: route.fulfill(json=HEALTH) if health else route.abort())
     if chat_ok:
         page.route("**/chat", lambda route: route.fulfill(json=recorded(route.request.post_data_json["messages"])))
@@ -222,9 +257,14 @@ def chat_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     if opened:
         page.keyboard.press("Escape")
         page.wait_for_timeout(500)
-    page.locator(".rail").last.click()
-    page.wait_for_timeout(500)
-    show_in_log(page, ".brain")
+    if page.locator(".rail").last.is_visible():
+        page.locator(".rail").last.click()
+        page.wait_for_timeout(500)
+        show_in_log(page, ".brain")
+    else:
+        page.locator(".msg__meta--btn").last.click()
+        page.locator("#agentSteps .call").first.evaluate("(n) => { n.open = true; const body = document.querySelector('#agentBody'); body.scrollTop += n.getBoundingClientRect().top - body.getBoundingClientRect().top - 120; }")
+        page.wait_for_timeout(500)
     audit.shot(page, "07-details-panel", width)
     page.context.close()
     page = open_page(browser, site, width)
@@ -289,6 +329,26 @@ def tour_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page.context.close()
 
 
+def live_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
+    hold = "STEP_FINISHED:order_tools"
+    page = open_page(browser, site, width, hold=hold)
+    starter(page, "Track an order")
+    page.locator("#log .order-card").wait_for()
+    page.wait_for_timeout(1500)
+    audit.shot(page, "22-live-reply-mid-run", width)
+    HOLDS[hold].set()
+    page.context.close()
+    hold = "TEXT_MESSAGE_START:"
+    page = open_page(browser, site, width, hold=hold)
+    starter(page, "Cancel an order")
+    page.locator('#agentSteps .tl[data-step="verify"]').wait_for(state="attached")
+    page.wait_for_timeout(1800)
+    look_inside(page)
+    audit.shot(page, "23-live-panel-mid-run", width)
+    HOLDS[hold].set()
+    page.context.close()
+
+
 def how_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page = open_page(browser, site, width, path="/how-it-works.html")
     page.wait_for_timeout(1500)
@@ -302,7 +362,7 @@ def how_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page.context.close()
 
 
-GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, card_states, error_states, tour_states, how_states)
+GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, card_states, error_states, tour_states, how_states, live_states)
 
 
 def main() -> None:

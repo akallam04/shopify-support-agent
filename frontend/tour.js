@@ -95,8 +95,8 @@ function tapYes(card, onDone) {
 
 function trailScene(at, ask, yes) {
   if (at === 0 || at === 2) insideSending();
-  else if (at === 1) insideShow(ask.response, "Tour replay");
-  else if (at === 3) insideShow(yes.response, "Tour replay");
+  else if (at === 1) replayInside(ask.response, "Tour replay");
+  else if (at === 3) replayInside(yes.response, "Tour replay");
 }
 
 function renderScene(at, animate, prev) {

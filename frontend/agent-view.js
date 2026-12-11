@@ -88,11 +88,11 @@ function stepModel(data) {
   const steps = [];
   steps.push({ key: "guard", name: "Guard", ...(blocked ? { state: "block", note: "blocked" } : { state: "done", note: "passed" }) });
   steps.push({ key: "route", name: "Route", ...(ran.has("route") ? { state: "done", note: INTENT_NOTES[data.intent] || data.intent } : { state: "skip", note: "" }) });
-  let lookup = { state: "skip", note: "" };
-  if (ran.has("retrieve")) lookup = { state: "done", note: data.intent === "product" ? "catalog" : "policies" };
-  else if (ran.has("order_tools")) lookup = { state: "done", note: "order tools" };
-  else if (ran.has("handoff")) lookup = { state: "done", note: "support team" };
-  steps.push({ key: "lookup", name: "Look up", ...lookup });
+  let lookup = { name: "Order tools", state: "skip", note: "" };
+  if (ran.has("retrieve")) lookup = { name: "Retrieve", state: "done", note: data.intent === "product" ? "catalog" : "policies" };
+  else if (ran.has("order_tools")) lookup = { name: "Order tools", state: "done", note: "checked the store's records" };
+  else if (ran.has("handoff")) lookup = { name: "Handoff", state: "done", note: "support team" };
+  steps.push({ key: "lookup", ...lookup });
   const touchedGate = ran.has("gate") || ran.has("confirm") || ran.has("execute");
   steps.push({ key: "gate", name: "Gate", ...(touchedGate ? gateModel(t, data.pending) : { state: "skip", note: "" }) });
   let verify = { state: "skip", note: "" };
@@ -103,7 +103,7 @@ function stepModel(data) {
     else if (t.rewrites) verify = { state: "done", note: "rewrote once", loop: true };
     else verify = { state: "done", note: "facts found in sources" };
   }
-  steps.push({ key: "verify", name: "Sources", ...verify });
+  steps.push({ key: "verify", name: "Source check", ...verify });
   steps.push({ key: "reply", name: "Reply", state: "done", note: blocked ? "refused" : "" });
   return steps;
 }
@@ -126,9 +126,31 @@ function stepCost(costs, key) {
   return usd ? `$${usd.toFixed(4)}` : "none";
 }
 
+const CONDITION_WORDS = { tags_removed: "missing its tags", opened: "opened", washed: "washed", worn: "worn", used: "used" };
+const ADDRESS_WORDS = { address1: "street", address2: "apartment or suite", city: "city", province_code: "state", zip: "ZIP code" };
+
+function plainStep(step) {
+  const words = String(step || "step").replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function gateLine(g) {
   const action = WRITE_TOOLS[g.action] || (g.action || "").replace(/_/g, " ");
   switch (g.step) {
+    case "forced_change":
+      return ["", `The customer asked for the ${action} directly, so it went to the gate`];
+    case "condition_check": {
+      const words = CONDITION_WORDS[g.condition] || String(g.condition || "").replace(/_/g, " ");
+      if (g.stated === "yes") return ["ok", `Item condition from the customer's own words: ${words}`];
+      if (g.stated === "no") return ["ok", `The customer said the item is not ${words}`];
+      return ["hold", `Not clear from the customer's words whether the item is ${words}`];
+    }
+    case "address_check": {
+      const missing = (g.missing || []).map((m) => ADDRESS_WORDS[m] || String(m).replace(/_/g, " "));
+      if (!missing.length) return ["ok", "Every part of the new address came from the customer"];
+      const list = missing.length > 1 ? `${missing.slice(0, -1).join(", ")} or ${missing[missing.length - 1]}` : missing[0];
+      return ["hold", `The customer did not write the ${list}, so it asked`];
+    }
     case "reason_check":
       return g.found ? ["ok", "Reason taken from the customer's own words"] : ["hold", "No reason from the customer, so it asked instead of guessing"];
     case "policy":
@@ -148,7 +170,7 @@ function gateLine(g) {
     case "handoff_recorded":
       return ["ok", "Handoff recorded for the support team"];
     default:
-      return ["", g.step];
+      return ["", plainStep(g.step)];
   }
 }
 
@@ -430,49 +452,272 @@ function insideSummary(data) {
   };
 }
 
-function toolCall(c) {
+function resultText(result) {
+  if (result === undefined || result === null) return "";
+  return maskEmails(typeof result === "string" ? result : JSON.stringify(result, null, 2));
+}
+
+function toolCall(c, waiting = false) {
   const label = c.kind === "policy_check" ? `policy check: ${c.name}` : `${c.name}(${argsText(c.args)})`;
-  return el("details", { class: "call" }, [el("summary", { text: label }), el("pre", { text: maskEmails(typeof c.result === "string" ? c.result : JSON.stringify(c.result, null, 2)) })]);
+  return el("details", { class: `call${waiting ? " is-waiting" : ""}` }, [el("summary", { text: label }), el("pre", { text: waiting ? "Waiting for the result" : resultText(c.result) })]);
+}
+
+const CONFIRM_NOTES = {
+  confirm: "read as a clear yes",
+  decline: "read as a no",
+  question: "read as a question",
+  addition: "read as a request for something more",
+  conditional: "read as a yes with a condition",
+  unclear: "not a clear yes or no",
+};
+
+const SOURCE_NOTES = {
+  passed: ["done", "facts found in sources"],
+  rewrite: ["done", "sent back for one rewrite"],
+  store_built: ["skip", "written by code from store records"],
+  not_needed: ["skip", "fixed reply, nothing to check"],
+  trimmed: ["done", "removed a sentence that took back a store message"],
+  fallback: ["stop", "safe fallback"],
+};
+
+const LINE_NODES = { forced_change: "order_tools", self_confirm_nudge: "order_tools", confirmation: "confirm", executed: "execute", refused: "execute", handoff_recorded: "handoff" };
+
+function gateState(value) {
+  const steps = value.steps || [];
+  if (value.waiting) return ["wait", "waiting for your yes"];
+  if (value.allowed === false) return ["stop", "refused by policy"];
+  if (steps.some((s) => s.step === "reason_check" && !s.found && !s.optional)) return ["hold", "asked for the reason"];
+  if (steps.some((s) => s.step === "address_check" && (s.missing || []).length)) return ["hold", "asked about the address"];
+  return ["done", "checked"];
+}
+
+function createTimeline(target, { live = false } = {}) {
+  const list = el("ol", { class: `timeline${live ? " is-live" : ""}` });
+  target.replaceChildren(list);
+  const rows = [];
+  const calls = {};
+  const counting = live && !REDUCED_MOTION.matches;
+  let ticker = 0;
+
+  function paint(row) {
+    row.li.className = `tl is-${row.state}${row.running ? " is-running" : ""}`;
+    row.note.textContent = row.noteText;
+    row.note.hidden = !row.noteText;
+  }
+
+  function set(row, state, note) {
+    row.state = state;
+    if (note !== undefined) row.noteText = note;
+    paint(row);
+  }
+
+  function tick() {
+    const now = performance.now();
+    let any = false;
+    for (const row of rows) {
+      if (!row.running) continue;
+      any = true;
+      row.time.textContent = `${((now - row.startedAt) / 1000).toFixed(1)}s`;
+    }
+    if (!any) stopTicking();
+  }
+
+  function stopTicking() {
+    clearInterval(ticker);
+    ticker = 0;
+  }
+
+  function lastOf(id) {
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].id === id) return rows[i];
+    return null;
+  }
+
+  function grew(row) {
+    if (live && api.onRow) api.onRow(row.li);
+  }
+
+  function extra(row, cls, node) {
+    row.body.querySelector(`:scope > .${cls}`)?.remove();
+    if (node) row.body.append(node);
+  }
+
+  function lines(row, steps) {
+    extra(row, "gate-lines", steps.length ? el("ul", { class: "gate-lines" }, steps.map((g) => {
+      const [tone, text] = gateLine(g);
+      return el("li", { class: tone, text });
+    })) : null);
+  }
+
+  const api = {
+    start(id) {
+      const last = rows[rows.length - 1];
+      let row = last && last.id === id ? last : null;
+      if (!row) {
+        const name = (TrailMap.NODES[id] && TrailMap.NODES[id].label) || plainStep(id);
+        const time = el("span", { class: "tl__time" });
+        const note = el("p", { class: "tl__note", hidden: "" });
+        const body = el("div", { class: "tl__body" }, [el("p", { class: "tl__head" }, [el("span", { class: "tl__name", text: name }), time]), note]);
+        const li = el("li", { class: "tl", "data-step": id }, [el("span", { class: "tl__dot", "aria-hidden": "true" }), body]);
+        row = { id, li, body, time, note, noteText: "", state: "run", ms: 0, running: false, startedAt: 0, outcome: null };
+        rows.push(row);
+        list.append(li);
+      }
+      row.running = true;
+      if (row.state === "done") row.state = "run";
+      row.startedAt = performance.now() - row.ms;
+      if (counting) {
+        row.time.textContent = `${(row.ms / 1000).toFixed(1)}s`;
+        if (!ticker) ticker = setInterval(tick, 100);
+      } else row.time.textContent = "";
+      paint(row);
+      grew(row);
+    },
+    done(id, ms) {
+      const row = lastOf(id);
+      if (!row) return;
+      row.ms += ms || 0;
+      row.running = false;
+      if (row.state === "run") row.state = "done";
+      row.time.textContent = TrailMap.formatMs(row.ms);
+      paint(row);
+    },
+    tool(call) {
+      const row = lastOf(call.step) || rows[rows.length - 1];
+      if (!row) return;
+      let box = row.body.querySelector(":scope > .tl__calls");
+      if (!box) {
+        box = el("div", { class: "tl__calls" });
+        row.note.after(box);
+      }
+      const node = toolCall(call, true);
+      calls[call.id] = { node, call };
+      box.append(node);
+      if (call.name === "get_order_status" && call.args && call.args.order_number) set(row, row.state, `looking up order ${String(call.args.order_number).replace(/^#?/, "#")}`);
+      grew(row);
+    },
+    result(r) {
+      const entry = calls[r.id];
+      if (!entry) return;
+      entry.node.classList.remove("is-waiting");
+      entry.node.querySelector("pre").textContent = resultText(r.result);
+      const row = lastOf(entry.call.step);
+      if (row && r.name === "get_order_status" && r.result && typeof r.result === "object") {
+        set(row, row.state, r.result.found ? `found order ${r.result.order_number}` : "no order matched those details");
+      }
+    },
+    gate(value) {
+      const row = lastOf("gate");
+      if (!row) return;
+      const [state, note] = gateState(value);
+      set(row, state, note);
+      const checks = value.checks || [];
+      extra(row, "tl__ticks", checks.length ? el("ul", { class: "tl__ticks", "aria-label": "Store policy checks this change passed" }, checks.map((c, i) => el("li", { style: `--i:${i}` }, [svg('<path d="M5 12.5l4.2 4.2L19 7" />'), document.createTextNode(c)]))) : null);
+      lines(row, value.steps || []);
+      grew(row);
+    },
+    source(value) {
+      const row = lastOf("verify");
+      if (!row) return;
+      const [state, note] = SOURCE_NOTES[value.outcome] || ["done", "checked"];
+      row.outcome = value.outcome;
+      set(row, state, note);
+    },
+    end(data) {
+      stopTicking();
+      const t = data.trace || {};
+      const gate = gateModel(t, data.pending);
+      const gateSteps = t.gate || [];
+      const confirmation = [...gateSteps].reverse().find((g) => g.step === "confirmation");
+      const executed = gateSteps.some((g) => g.step === "executed");
+      for (const row of rows) {
+        if (row.running) {
+          row.running = false;
+          row.time.textContent = TrailMap.formatMs(row.ms);
+        }
+        switch (row.id) {
+          case "guard":
+            if (t.blocked) set(row, "block", "blocked");
+            else set(row, "done", "passed");
+            break;
+          case "route":
+            set(row, "done", INTENT_NOTES[data.intent] || plainStep(data.intent || "answered").toLowerCase());
+            break;
+          case "retrieve":
+            set(row, "done", data.intent === "product" ? "catalog" : "policies");
+            break;
+          case "order_tools":
+            set(row, "done", row.noteText || "checked the store's records");
+            break;
+          case "handoff":
+            set(row, "done", "support team");
+            break;
+          case "gate":
+            if (row === lastOf("gate")) set(row, gate.state, gate.note);
+            break;
+          case "confirm":
+            set(row, confirmation && !["confirm", "decline"].includes(confirmation.label) ? "hold" : "done", confirmation ? CONFIRM_NOTES[confirmation.label] || plainStep(confirmation.label).toLowerCase() : "read your answer");
+            break;
+          case "execute":
+            set(row, executed ? "done" : "stop", executed ? "ran once" : "the store refused it");
+            break;
+          case "respond":
+            set(row, "done", "wrote the reply");
+            break;
+          case "reconfirm":
+            set(row, data.pending ? "wait" : "done", data.pending ? "waiting for your yes" : "asked again");
+            break;
+          default:
+            paint(row);
+        }
+      }
+      const byRow = new Map();
+      for (const g of gateSteps) {
+        const row = lastOf(LINE_NODES[g.step] || "gate") || lastOf("gate") || rows[rows.length - 1];
+        if (!row) continue;
+        if (!byRow.has(row)) byRow.set(row, []);
+        byRow.get(row).push(g);
+      }
+      for (const [row, steps] of byRow) lines(row, steps);
+      const retrieve = lastOf("retrieve");
+      if (retrieve && t.retrieved && t.retrieved.length) extra(retrieve, "tl__docs", el("p", { class: "tl__docs", text: `Read ${t.retrieved.map(prettyDoc).join(", ")}` }));
+      const verify = lastOf("verify");
+      if (verify && t.checks && t.checks.length) {
+        const passed = t.checks.filter((c) => c.ok).length;
+        extra(verify, "tl__checks", el("details", { class: "tl__checks" }, [
+          el("summary", { text: `${passed} of ${t.checks.length} source checks passed` }),
+          el("ul", { class: "gate-lines" }, t.checks.map((c) => el("li", { class: c.ok ? "ok" : "stop", text: checkLine(c) }))),
+        ]));
+      }
+      const tok = t.tokens || {};
+      list.after(el("p", {
+        class: "timeline__totals",
+        text: `${data.latency_s.toFixed(2)}s in all, ${(tok.input_tokens || 0).toLocaleString()} tokens in, ${(tok.output_tokens || 0).toLocaleString()} out, $${(t.cost_usd ?? 0).toFixed(4)} model cost`,
+      }));
+    },
+    stop() {
+      stopTicking();
+    },
+    onRow: null,
+  };
+  return api;
+}
+
+function timelineHandlers(timeline) {
+  return {
+    step: (id) => timeline.start(id),
+    stepDone: (id, raw, ms) => timeline.done(id, ms),
+    tool: (call) => timeline.tool(call),
+    toolResult: (r) => timeline.result(r),
+    gate: (value) => timeline.gate(value),
+    sourceCheck: (value) => timeline.source(value),
+  };
 }
 
 function buildTimeline(data) {
-  const t = data.trace;
-  const steps = stepModel(data);
-  const list = el("ol", { class: "timeline" });
-  for (const s of steps) {
-    const extra = [];
-    const calls = t.tools.filter((c) => toolChip(c).step === s.key);
-    if (calls.length) extra.push(el("div", { class: "tl__calls" }, calls.map(toolCall)));
-    if (s.key === "lookup" && t.retrieved && t.retrieved.length) extra.push(el("p", { class: "tl__docs", text: `Read ${t.retrieved.map(prettyDoc).join(", ")}` }));
-    if (s.key === "gate" && t.gate.length) {
-      extra.push(el("ul", { class: "gate-lines" }, t.gate.map((g) => {
-        const [tone, text] = gateLine(g);
-        return el("li", { class: tone, text });
-      })));
-    }
-    if (s.key === "verify" && t.checks && t.checks.length) {
-      const passed = t.checks.filter((c) => c.ok).length;
-      extra.push(el("details", { class: "tl__checks" }, [
-        el("summary", { text: `${passed} of ${t.checks.length} source checks passed` }),
-        el("ul", { class: "gate-lines" }, t.checks.map((c) => el("li", { class: c.ok ? "ok" : "stop", text: checkLine(c) }))),
-      ]));
-    }
-    const note = s.state === "skip" ? s.note || "did not run" : s.note || "done";
-    list.append(
-      el("li", { class: `tl is-${s.state}`, "data-step": s.key }, [
-        el("span", { class: "tl__dot", "aria-hidden": "true" }),
-        el("div", { class: "tl__body" }, [
-          el("p", { class: "tl__head" }, [el("span", { class: "tl__name", text: s.name }), el("span", { class: "tl__time", text: s.state === "skip" ? "" : stepTime(t.nodes, s.key) })]),
-          el("p", { class: "tl__note", text: note }),
-          ...extra,
-        ]),
-      ]),
-    );
-  }
-  const tok = t.tokens || {};
-  const totals = el("p", {
-    class: "timeline__totals",
-    text: `${data.latency_s.toFixed(2)}s in all, ${(tok.input_tokens || 0).toLocaleString()} tokens in, ${(tok.output_tokens || 0).toLocaleString()} out, $${(t.cost_usd ?? 0).toFixed(4)} model cost`,
-  });
-  return [list, totals];
+  const box = el("div");
+  const timeline = createTimeline(box);
+  const run = Live.createRun(timelineHandlers(timeline));
+  for (const { event } of Live.eventsFromReply(data)) run.push(event);
+  timeline.end(data);
+  return [...box.childNodes];
 }

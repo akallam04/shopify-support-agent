@@ -1,0 +1,792 @@
+{
+ "streams": {
+  "track": {
+   "ask": "Where is my order #1001? My email is maya.thompson@example.com",
+   "events": [
+    {
+     "at_ms": 337,
+     "event": {
+      "type": "RUN_STARTED",
+      "threadId": "record_track",
+      "runId": "fe17380769ce49c8a2ab49e25ad858e1"
+     }
+    },
+    {
+     "at_ms": 359,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "sanitize"
+     }
+    },
+    {
+     "at_ms": 359,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 0.1
+      },
+      "stepName": "sanitize"
+     }
+    },
+    {
+     "at_ms": 360,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "context"
+     }
+    },
+    {
+     "at_ms": 360,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 0.0
+      },
+      "stepName": "context"
+     }
+    },
+    {
+     "at_ms": 364,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "route"
+     }
+    },
+    {
+     "at_ms": 2119,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 1755.3
+      },
+      "stepName": "route"
+     }
+    },
+    {
+     "at_ms": 2140,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "order_tools"
+     }
+    },
+    {
+     "at_ms": 2140,
+     "event": {
+      "type": "TOOL_CALL_START",
+      "metadata": {
+       "kind": "tool"
+      },
+      "toolCallId": "call_889e5d5f99db",
+      "toolCallName": "get_order_status"
+     }
+    },
+    {
+     "at_ms": 2140,
+     "event": {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "call_889e5d5f99db",
+      "delta": "{\"order_number\": \"1001\", \"email\": \"m\\u2022\\u2022\\u2022@example.com\"}"
+     }
+    },
+    {
+     "at_ms": 2141,
+     "event": {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "call_889e5d5f99db"
+     }
+    },
+    {
+     "at_ms": 2141,
+     "event": {
+      "type": "TOOL_CALL_RESULT",
+      "messageId": "result_call_889e5d5f99db",
+      "toolCallId": "call_889e5d5f99db",
+      "content": "{\"found\": true, \"order_number\": \"#1001\", \"placed\": \"July 6, 2026, 6:26 pm Mountain Time\", \"cancelled\": false, \"fulfillment_status\": \"FULFILLED\", \"shipping\": \"shipped, not delivered yet\", \"financial_status\": \"PAID\", \"total\": \"219.94 USD\", \"items\": [{\"title\": \"Stormline Rain Jacket\", \"variant\": \"M\", \"quantity\": 1}, {\"title\": \"Wander Insulated Bottle 32oz\", \"variant\": \"Slate\", \"quantity\": 1}], \"tracking\": [{\"number\": \"1Z999AA10123456784\", \"carrier\": \"UPS\", \"url\": \"https://www.ups.com/WebTracking?loc=en_US&requester=ST&trackNums=1Z999AA10123456784\"}], \"delivered_on\": null, \"shipping_address\": null, \"returns\": [], \"eligibility\": {\"cancel_or_change_address\": \"no: Order #1001 has already shipped, so it can no longer be cancelled or changed. Once it arrives, you can return it within 30 days of delivery.\", \"returns\": [{\"title\": \"Stormline Rain Jacket\", \"variant\": \"M\", \"can_return\": \"no: Order #1001 has not been delivered yet, so the Stormline Rain Jacket cannot be returned until it arrives.\"}, {\"title\": \"Wander Insulated Bottle 32oz\", \"variant\": \"Slate\", \"can_return\": \"no: Order #1001 has not been delivered yet, so the Wander Insulated Bottle 32oz cannot be returned until it arrives.\"}]}}",
+      "role": "tool"
+     }
+    },
+    {
+     "at_ms": 3127,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 989.7
+      },
+      "stepName": "order_tools"
+     }
+    },
+    {
+     "at_ms": 3127,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "verify"
+     }
+    },
+    {
+     "at_ms": 3127,
+     "event": {
+      "type": "CUSTOM",
+      "name": "source_check",
+      "value": {
+       "outcome": "passed",
+       "failed": []
+      }
+     }
+    },
+    {
+     "at_ms": 3127,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 8.5
+      },
+      "stepName": "verify"
+     }
+    },
+    {
+     "at_ms": 3128,
+     "event": {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "msg_fe17380769ce49c8a2ab49e25ad858e1",
+      "role": "assistant"
+     }
+    },
+    {
+     "at_ms": 3128,
+     "event": {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "msg_fe17380769ce49c8a2ab49e25ad858e1",
+      "delta": "Order #1001 has shipped and is on its way, but it has not been delivered yet. It contains a Stormline Rain Jacket (size M) and a Wander Insulated Bottle 32oz (Slate). You can track it with UPS:\n\nTracking number: 1Z999AA10123456784\nTracking link: https://www.ups.com/WebTracking?loc=en_US&requester=ST&trackNums=1Z999AA10123456784"
+     }
+    },
+    {
+     "at_ms": 3128,
+     "event": {
+      "type": "TEXT_MESSAGE_END",
+      "messageId": "msg_fe17380769ce49c8a2ab49e25ad858e1"
+     }
+    },
+    {
+     "at_ms": 3128,
+     "event": {
+      "type": "RUN_FINISHED",
+      "threadId": "record_track",
+      "runId": "fe17380769ce49c8a2ab49e25ad858e1",
+      "result": {
+       "response": "Order #1001 has shipped and is on its way, but it has not been delivered yet. It contains a Stormline Rain Jacket (size M) and a Wander Insulated Bottle 32oz (Slate). You can track it with UPS:\n\nTracking number: 1Z999AA10123456784\nTracking link: https://www.ups.com/WebTracking?loc=en_US&requester=ST&trackNums=1Z999AA10123456784",
+       "intent": "order",
+       "latency_s": 2.79,
+       "tokens": 196,
+       "release": "00f0c0bb656a",
+       "sandbox": true,
+       "session_state": null,
+       "session_reset": false,
+       "pending": null,
+       "lead": null,
+       "sources": [],
+       "trace": {
+        "path": [
+         "sanitize",
+         "context",
+         "route",
+         "order_tools",
+         "verify"
+        ],
+        "nodes": [
+         {
+          "node": "sanitize",
+          "ms": 0.1
+         },
+         {
+          "node": "context",
+          "ms": 0.0
+         },
+         {
+          "node": "route",
+          "ms": 1755.3
+         },
+         {
+          "node": "order_tools",
+          "ms": 989.7
+         },
+         {
+          "node": "verify",
+          "ms": 8.5
+         }
+        ],
+        "tools": [
+         {
+          "kind": "tool",
+          "name": "get_order_status",
+          "args": {
+           "order_number": "1001",
+           "email": "m\u2022\u2022\u2022@example.com"
+          },
+          "result": {
+           "found": true,
+           "order_number": "#1001",
+           "placed": "July 6, 2026, 6:26 pm Mountain Time",
+           "cancelled": false,
+           "fulfillment_status": "FULFILLED",
+           "shipping": "shipped, not delivered yet",
+           "financial_status": "PAID",
+           "total": "219.94 USD",
+           "items": [
+            {
+             "title": "Stormline Rain Jacket",
+             "variant": "M",
+             "quantity": 1
+            },
+            {
+             "title": "Wander Insulated Bottle 32oz",
+             "variant": "Slate",
+             "quantity": 1
+            }
+           ],
+           "tracking": [
+            {
+             "number": "1Z999AA10123456784",
+             "carrier": "UPS",
+             "url": "https://www.ups.com/WebTracking?loc=en_US&requester=ST&trackNums=1Z999AA10123456784"
+            }
+           ],
+           "delivered_on": null,
+           "shipping_address": null,
+           "returns": [],
+           "eligibility": {
+            "cancel_or_change_address": "no: Order #1001 has already shipped, so it can no longer be cancelled or changed. Once it arrives, you can return it within 30 days of delivery.",
+            "returns": [
+             {
+              "title": "Stormline Rain Jacket",
+              "variant": "M",
+              "can_return": "no: Order #1001 has not been delivered yet, so the Stormline Rain Jacket cannot be returned until it arrives."
+             },
+             {
+              "title": "Wander Insulated Bottle 32oz",
+              "variant": "Slate",
+              "can_return": "no: Order #1001 has not been delivered yet, so the Wander Insulated Bottle 32oz cannot be returned until it arrives."
+             }
+            ]
+           }
+          }
+         }
+        ],
+        "gate": [],
+        "verify": "passed",
+        "checks": [
+         {
+          "check": "numbers",
+          "ok": true,
+          "detail": "0 found in sources"
+         },
+         {
+          "check": "identifiers",
+          "ok": true,
+          "detail": ""
+         },
+         {
+          "check": "lookup_rule",
+          "ok": true,
+          "detail": ""
+         }
+        ],
+        "rewrites": 0,
+        "blocked": false,
+        "retrieved": [],
+        "tokens": {
+         "input_tokens": 8,
+         "output_tokens": 188,
+         "cache_creation_input_tokens": 5419,
+         "cache_read_input_tokens": 0,
+         "thinking_tokens": 0
+        },
+        "cost_usd": 0.000772,
+        "node_costs": {
+         "route": 0.000166,
+         "order_tools": 0.000607
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  "cancel": {
+   "ask": "Please cancel order #1023. My email is maya.thompson@example.com. I ordered it by mistake.",
+   "events": [
+    {
+     "at_ms": 106,
+     "event": {
+      "type": "RUN_STARTED",
+      "threadId": "record_cancel",
+      "runId": "fc8b6cd295384962a264762608559ad6"
+     }
+    },
+    {
+     "at_ms": 106,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "sanitize"
+     }
+    },
+    {
+     "at_ms": 106,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 0.1
+      },
+      "stepName": "sanitize"
+     }
+    },
+    {
+     "at_ms": 107,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "context"
+     }
+    },
+    {
+     "at_ms": 107,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 0.0
+      },
+      "stepName": "context"
+     }
+    },
+    {
+     "at_ms": 112,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "route"
+     }
+    },
+    {
+     "at_ms": 1298,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 1148.6
+      },
+      "stepName": "route"
+     }
+    },
+    {
+     "at_ms": 1298,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "order_tools"
+     }
+    },
+    {
+     "at_ms": 1298,
+     "event": {
+      "type": "TOOL_CALL_START",
+      "metadata": {
+       "kind": "tool"
+      },
+      "toolCallId": "call_16050df3f78a",
+      "toolCallName": "get_order_status"
+     }
+    },
+    {
+     "at_ms": 1298,
+     "event": {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "call_16050df3f78a",
+      "delta": "{\"order_number\": \"1023\", \"email\": \"m\\u2022\\u2022\\u2022@example.com\"}"
+     }
+    },
+    {
+     "at_ms": 1298,
+     "event": {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "call_16050df3f78a"
+     }
+    },
+    {
+     "at_ms": 1298,
+     "event": {
+      "type": "TOOL_CALL_RESULT",
+      "messageId": "result_call_16050df3f78a",
+      "toolCallId": "call_16050df3f78a",
+      "content": "{\"found\": true, \"order_number\": \"#1023\", \"placed\": \"October 4, 2026, 4:03 pm Mountain Time\", \"cancelled\": false, \"fulfillment_status\": \"UNFULFILLED\", \"shipping\": \"not shipped yet\", \"financial_status\": \"PAID\", \"total\": \"84.99 USD\", \"items\": [{\"title\": \"Trailblazer Merino Base Layer\", \"variant\": \"L\", \"quantity\": 1}], \"tracking\": [], \"delivered_on\": null, \"shipping_address\": \"123 Trailhead Way, Boulder, CO, 80302, US\", \"returns\": [], \"eligibility\": {\"cancel_or_change_address\": \"yes, for 60 more minutes, until 6:03 pm Mountain Time; a new address must be in the US or Canada\", \"returns\": [{\"title\": \"Trailblazer Merino Base Layer\", \"variant\": \"L\", \"can_return\": \"no: Order #1023 has not been delivered yet, so the Trailblazer Merino Base Layer cannot be returned until it arrives.\"}]}}",
+      "role": "tool"
+     }
+    },
+    {
+     "at_ms": 2190,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 836.5
+      },
+      "stepName": "order_tools"
+     }
+    },
+    {
+     "at_ms": 2190,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "gate"
+     }
+    },
+    {
+     "at_ms": 2190,
+     "event": {
+      "type": "TOOL_CALL_START",
+      "metadata": {
+       "kind": "policy_check"
+      },
+      "toolCallId": "call_06fa01d82575",
+      "toolCallName": "cancel_order"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "call_06fa01d82575",
+      "delta": "{\"order_number\": \"#1023\", \"email\": \"m\\u2022\\u2022\\u2022@example.com\", \"reason\": \"ordered_by_mistake\", \"reason_quote\": \"I ordered it by mistake.\"}"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "call_06fa01d82575"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "TOOL_CALL_RESULT",
+      "messageId": "result_call_06fa01d82575",
+      "toolCallId": "call_06fa01d82575",
+      "content": "{\"action\": \"cancel_order\", \"allowed\": true, \"code\": \"ok\", \"reason\": \"\", \"order_number\": \"#1023\", \"summary\": \"cancel order #1023 (1 x Trailblazer Merino Base Layer (L), total 84.99 USD), with any amount paid going back to the original payment method.\", \"facts\": {\"order_number\": \"#1023\", \"placed\": \"October 4, 2026, 4:03 pm Mountain Time\", \"cancelled\": false, \"fulfillment_status\": \"UNFULFILLED\", \"financial_status\": \"PAID\", \"total\": \"84.99 USD\", \"shipping_address\": \"123 Trailhead Way, Boulder, CO, 80302, US\", \"items\": [{\"title\": \"Trailblazer Merino Base Layer\", \"variant\": \"L\", \"quantity\": 1}], \"deliveries\": []}, \"checks\": [\"The email matches the order\", \"Not shipped yet\", \"Inside the 2-hour change window, 60 minutes left\"], \"title\": \"Cancel order #1023\", \"rows\": [[\"Items\", \"1 x Trailblazer Merino Base Layer (L)\"], [\"Total\", \"84.99 USD\"], [\"Refund\", \"Any amount paid goes back to the original payment method\"]]}",
+      "role": "tool"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "CUSTOM",
+      "name": "gate",
+      "value": {
+       "action": "cancel_order",
+       "waiting": true,
+       "allowed": true,
+       "checks": [
+        "The email matches the order",
+        "Not shipped yet",
+        "Inside the 2-hour change window, 60 minutes left",
+        "The reason came from the customer"
+       ],
+       "steps": [
+        {
+         "step": "reason_check",
+         "action": "cancel_order",
+         "found": true,
+         "optional": true
+        },
+        {
+         "step": "policy",
+         "action": "cancel_order",
+         "allowed": true,
+         "code": "ok"
+        },
+        {
+         "step": "confirmation_requested",
+         "action": "cancel_order",
+         "key": "5f825b19c48ad4b7d9c6ba82"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 0.5
+      },
+      "stepName": "gate"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "STEP_STARTED",
+      "stepName": "verify"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "CUSTOM",
+      "name": "source_check",
+      "value": {
+       "outcome": "store_built",
+       "failed": []
+      }
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "STEP_FINISHED",
+      "metadata": {
+       "ms": 0.1
+      },
+      "stepName": "verify"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "msg_fc8b6cd295384962a264762608559ad6",
+      "role": "assistant"
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "msg_fc8b6cd295384962a264762608559ad6",
+      "delta": "Just to confirm, I will cancel order #1023 (1 x Trailblazer Merino Base Layer (L), total 84.99 USD), with any amount paid going back to the original payment method. This is a demo store, so nothing is emailed and no money moves. Should I go ahead? Please reply yes or no."
+     }
+    },
+    {
+     "at_ms": 2191,
+     "event": {
+      "type": "TEXT_MESSAGE_END",
+      "messageId": "msg_fc8b6cd295384962a264762608559ad6"
+     }
+    },
+    {
+     "at_ms": 2192,
+     "event": {
+      "type": "RUN_FINISHED",
+      "threadId": "record_cancel",
+      "runId": "fc8b6cd295384962a264762608559ad6",
+      "result": {
+       "response": "Just to confirm, I will cancel order #1023 (1 x Trailblazer Merino Base Layer (L), total 84.99 USD), with any amount paid going back to the original payment method. This is a demo store, so nothing is emailed and no money moves. Should I go ahead? Please reply yes or no.",
+       "intent": "order",
+       "latency_s": 2.0,
+       "tokens": 193,
+       "release": "00f0c0bb656a",
+       "sandbox": true,
+       "session_state": null,
+       "session_reset": false,
+       "pending": {
+        "action": "cancel_order",
+        "summary": "cancel order #1023 (1 x Trailblazer Merino Base Layer (L), total 84.99 USD), with any amount paid going back to the original payment method.",
+        "title": "Cancel order #1023",
+        "rows": [
+         [
+          "Items",
+          "1 x Trailblazer Merino Base Layer (L)"
+         ],
+         [
+          "Total",
+          "84.99 USD"
+         ],
+         [
+          "Refund",
+          "Any amount paid goes back to the original payment method"
+         ]
+        ],
+        "checks": [
+         "The email matches the order",
+         "Not shipped yet",
+         "Inside the 2-hour change window, 60 minutes left",
+         "The reason came from the customer"
+        ],
+        "note": "This is a demo store, so nothing is emailed and no money moves."
+       },
+       "lead": null,
+       "sources": [],
+       "trace": {
+        "path": [
+         "sanitize",
+         "context",
+         "route",
+         "order_tools",
+         "gate",
+         "verify"
+        ],
+        "nodes": [
+         {
+          "node": "sanitize",
+          "ms": 0.1
+         },
+         {
+          "node": "context",
+          "ms": 0.0
+         },
+         {
+          "node": "route",
+          "ms": 1148.6
+         },
+         {
+          "node": "order_tools",
+          "ms": 836.5
+         },
+         {
+          "node": "gate",
+          "ms": 0.5
+         },
+         {
+          "node": "verify",
+          "ms": 0.1
+         }
+        ],
+        "tools": [
+         {
+          "kind": "tool",
+          "name": "get_order_status",
+          "args": {
+           "order_number": "1023",
+           "email": "m\u2022\u2022\u2022@example.com"
+          },
+          "result": {
+           "found": true,
+           "order_number": "#1023",
+           "placed": "October 4, 2026, 4:03 pm Mountain Time",
+           "cancelled": false,
+           "fulfillment_status": "UNFULFILLED",
+           "shipping": "not shipped yet",
+           "financial_status": "PAID",
+           "total": "84.99 USD",
+           "items": [
+            {
+             "title": "Trailblazer Merino Base Layer",
+             "variant": "L",
+             "quantity": 1
+            }
+           ],
+           "tracking": [],
+           "delivered_on": null,
+           "shipping_address": "123 Trailhead Way, Boulder, CO, 80302, US",
+           "returns": [],
+           "eligibility": {
+            "cancel_or_change_address": "yes, for 60 more minutes, until 6:03 pm Mountain Time; a new address must be in the US or Canada",
+            "returns": [
+             {
+              "title": "Trailblazer Merino Base Layer",
+              "variant": "L",
+              "can_return": "no: Order #1023 has not been delivered yet, so the Trailblazer Merino Base Layer cannot be returned until it arrives."
+             }
+            ]
+           }
+          }
+         },
+         {
+          "kind": "policy_check",
+          "name": "cancel_order",
+          "args": {
+           "order_number": "#1023",
+           "email": "m\u2022\u2022\u2022@example.com",
+           "reason": "ordered_by_mistake",
+           "reason_quote": "I ordered it by mistake."
+          },
+          "result": {
+           "action": "cancel_order",
+           "allowed": true,
+           "code": "ok",
+           "reason": "",
+           "order_number": "#1023",
+           "summary": "cancel order #1023 (1 x Trailblazer Merino Base Layer (L), total 84.99 USD), with any amount paid going back to the original payment method.",
+           "facts": {
+            "order_number": "#1023",
+            "placed": "October 4, 2026, 4:03 pm Mountain Time",
+            "cancelled": false,
+            "fulfillment_status": "UNFULFILLED",
+            "financial_status": "PAID",
+            "total": "84.99 USD",
+            "shipping_address": "123 Trailhead Way, Boulder, CO, 80302, US",
+            "items": [
+             {
+              "title": "Trailblazer Merino Base Layer",
+              "variant": "L",
+              "quantity": 1
+             }
+            ],
+            "deliveries": []
+           },
+           "checks": [
+            "The email matches the order",
+            "Not shipped yet",
+            "Inside the 2-hour change window, 60 minutes left"
+           ],
+           "title": "Cancel order #1023",
+           "rows": [
+            [
+             "Items",
+             "1 x Trailblazer Merino Base Layer (L)"
+            ],
+            [
+             "Total",
+             "84.99 USD"
+            ],
+            [
+             "Refund",
+             "Any amount paid goes back to the original payment method"
+            ]
+           ]
+          }
+         }
+        ],
+        "gate": [
+         {
+          "step": "forced_change",
+          "action": "cancel_order"
+         },
+         {
+          "step": "reason_check",
+          "action": "cancel_order",
+          "found": true,
+          "optional": true
+         },
+         {
+          "step": "policy",
+          "action": "cancel_order",
+          "allowed": true,
+          "code": "ok"
+         },
+         {
+          "step": "confirmation_requested",
+          "action": "cancel_order",
+          "key": "5f825b19c48ad4b7d9c6ba82"
+         }
+        ],
+        "verify": "store-built",
+        "checks": [],
+        "rewrites": 0,
+        "blocked": false,
+        "retrieved": [],
+        "tokens": {
+         "input_tokens": 25,
+         "output_tokens": 168,
+         "cache_creation_input_tokens": 736,
+         "cache_read_input_tokens": 4638,
+         "thinking_tokens": 0
+        },
+        "cost_usd": 0.000225,
+        "node_costs": {
+         "route": 3.5e-05,
+         "order_tools": 0.00019
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "recorded_on": "December 10, 2026"
+}

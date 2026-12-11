@@ -296,6 +296,7 @@
     const idle = options.idle || { headline: "Send a message to see the path it takes.", detail: "Each reply lights up the steps it ran, with real timings." };
     let refs = null;
     let current = null;
+    let live = null;
     let run = 0;
     let frame = 0;
     let timers = [];
@@ -312,11 +313,16 @@
       figure.classList.remove("is-walking", "is-sending");
     }
 
+    function endLive() {
+      live = null;
+      figure.classList.remove("is-live");
+    }
+
     function clear() {
       if (!refs) return;
       for (const plate of Object.values(refs.plates)) {
         plate.removeAttribute("data-state");
-        plate.classList.remove("is-lit");
+        plate.classList.remove("is-lit", "is-now");
       }
       for (const time of Object.values(refs.times)) time.textContent = "";
       for (const walk of Object.values(refs.walks)) {
@@ -457,6 +463,104 @@
       walk(path);
     }
 
+    function setNow(id) {
+      if (!refs) return;
+      for (const [key, plate] of Object.entries(refs.plates)) plate.classList.toggle("is-now", key === id);
+    }
+
+    function liveCaption(tag, line) {
+      if (tagEl) {
+        tagEl.textContent = tag || "";
+        tagEl.hidden = !tag;
+        tagEl.dataset.kind = "live";
+      }
+      if (lineEl) lineEl.textContent = line || "";
+      if (detailEl) detailEl.textContent = "";
+      if (replayEl) replayEl.hidden = true;
+      if (stopsEl) {
+        stopsEl.hidden = true;
+        stopsEl.replaceChildren();
+      }
+    }
+
+    function arrive(to) {
+      const key = refs ? edgeKey(live.at, to) : null;
+      live.path.seq.push(to);
+      live.at = to;
+      if (!refs) return;
+      if (key) drawn(key);
+      const [x, y] = refs.layout.nodes[to];
+      place(x, y);
+      light(to, live.path, true);
+      setNow(live.running.has(to) ? to : null);
+    }
+
+    function stroll(key, done) {
+      const mine = run;
+      const line = refs.walks[key];
+      const length = Number(line.dataset.length) || 1;
+      const duration = Math.max(160, Math.min(560, length * 1.7) / (1 + live.queue.length));
+      line.classList.add("is-on");
+      refs.edges[key].classList.add("is-taken");
+      figure.classList.add("is-walking");
+      const started = performance.now();
+      const step = (now) => {
+        if (mine !== run) return;
+        const t = Math.min(1, (now - started) / duration);
+        const e = ease(t);
+        line.style.strokeDashoffset = String(length * (1 - e));
+        const point = line.getPointAtLength(length * e);
+        place(point.x, point.y);
+        if (t < 1) {
+          frame = requestAnimationFrame(step);
+          return;
+        }
+        figure.classList.remove("is-walking");
+        done();
+      };
+      frame = requestAnimationFrame(step);
+    }
+
+    function pump() {
+      if (!live || live.busy) return;
+      while (live.queue.length) {
+        const to = live.queue.shift();
+        if (to === live.at) {
+          setNow(live.running.has(to) ? to : null);
+          continue;
+        }
+        const key = refs ? edgeKey(live.at, to) : null;
+        if (!key || reduced.matches || !box.clientWidth) {
+          arrive(to);
+          continue;
+        }
+        const mine = live;
+        live.busy = true;
+        live.going = to;
+        stroll(key, () => {
+          if (live !== mine) return;
+          live.busy = false;
+          live.going = null;
+          arrive(to);
+          pump();
+        });
+        return;
+      }
+      if (live.finish) live.finish();
+    }
+
+    function redrawLive() {
+      if (live.going) live.queue.unshift(live.going);
+      live.going = null;
+      live.busy = false;
+      still(live.path);
+      const [x, y] = refs.layout.nodes[live.at];
+      place(x, y);
+      refs.hiker.classList.add("is-on");
+      setNow(live.running.has(live.at) ? live.at : null);
+      pump();
+    }
+
     function render(force = false) {
       const layout = layoutFor();
       if (!force && refs && refs.layout === layout) return;
@@ -465,7 +569,8 @@
       refs = build(layout);
       box.replaceChildren(refs.svg);
       measureWalks(refs);
-      if (current && walking && !reduced.matches) walk(current);
+      if (live) redrawLive();
+      else if (current && walking && !reduced.matches) walk(current);
       else if (current) still(current);
     }
 
@@ -475,15 +580,81 @@
     if (replayEl) replayEl.addEventListener("click", () => current && show(current, tagEl ? tagEl.textContent : "", true));
 
     return {
-      play(data, tag = "Your last message") {
+      play(data, tag = "Your last message", { animate = true } = {}) {
         if (!data || !data.trace) return;
-        show({ ...pathFromTrace(data), kind: "live" }, tag);
+        endLive();
+        show({ ...pathFromTrace(data), kind: "live" }, tag, animate);
       },
       example(name, tag = "Example") {
         const ex = EXAMPLES[name];
-        if (ex) show({ ...ex, kind: "example" }, tag);
+        if (!ex) return;
+        endLive();
+        show({ ...ex, kind: "example" }, tag);
+      },
+      begin(tag, line) {
+        halt();
+        clear();
+        current = null;
+        live = { path: { seq: ["message"], states: {}, times: {}, kind: "live" }, ms: {}, running: new Set(), queue: [], at: "message", busy: false, going: null, finish: null };
+        figure.classList.add("is-live");
+        liveCaption(tag, line);
+        if (!refs) return;
+        const [x, y] = refs.layout.nodes.message;
+        place(x, y);
+        refs.hiker.classList.add("is-on");
+        light("message", live.path, true);
+      },
+      stepStarted(id) {
+        if (!live || !NODES[id]) return;
+        live.running.add(id);
+        live.queue.push(id);
+        pump();
+      },
+      stepFinished(id, ms) {
+        if (!live || !NODES[id]) return;
+        live.running.delete(id);
+        live.ms[id] = (live.ms[id] || 0) + (ms || 0);
+        if (live.ms[id] >= 50) live.path.times[id] = formatMs(live.ms[id]);
+        if (!refs || !live.path.seq.includes(id)) return;
+        if (live.path.times[id]) refs.times[id].textContent = live.path.times[id];
+        if (live.at === id && !live.busy) setNow(null);
+      },
+      mark(id, state) {
+        if (!live || !NODES[id]) return;
+        live.path.states[id] = state;
+        if (refs && live.path.seq.includes(id)) refs.plates[id].setAttribute("data-state", STATES.has(state) ? state : "on");
+      },
+      status(line) {
+        if (live && lineEl) lineEl.textContent = line;
+      },
+      end(data, tag = "Your last message") {
+        const final = { ...pathFromTrace(data), kind: "live" };
+        if (!live) {
+          show(final, tag, false);
+          return;
+        }
+        const mine = live;
+        live.running.clear();
+        live.finish = () => {
+          if (live !== mine) return;
+          endLive();
+          show(final, tag, false);
+          if (!refs) return;
+          const [x, y] = refs.layout.nodes.reply;
+          place(x, y);
+          refs.hiker.classList.add("is-on", "is-resting");
+        };
+        const last = live.queue.length ? live.queue[live.queue.length - 1] : live.at;
+        const at = final.seq.lastIndexOf(last);
+        const tail = at >= 0 ? final.seq.slice(at + 1) : [];
+        live.queue.push(...(tail.length ? tail : ["reply"]));
+        pump();
+      },
+      get live() {
+        return Boolean(live);
       },
       sending() {
+        endLive();
         halt();
         clear();
         current = null;
@@ -499,6 +670,7 @@
         figure.classList.add("is-sending");
       },
       reset() {
+        endLive();
         halt();
         clear();
         current = null;

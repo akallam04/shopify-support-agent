@@ -2,9 +2,11 @@ import functools
 import json
 import re
 import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterator
+from urllib.parse import parse_qs, urlencode
 
 import pytest
 
@@ -22,11 +24,53 @@ HEALTH = {"status": "ok", "release": "e2e"}
 DESKTOP = {"width": 1280, "height": 800}
 PHONE = {"viewport": {"width": 375, "height": 812}, "is_mobile": True, "has_touch": True}
 RESULTS = json.loads(Path("frontend/data/results.json").read_text())
+STREAMS = json.loads(Path("tests/e2e/streams.json").read_text())["streams"]
+HOLDS: dict[str, threading.Event] = {}
+
+
+def event_key(event: dict[str, Any]) -> str:
+    return f"{event['type']}:{event.get('stepName') or event.get('toolCallName') or event.get('name') or ''}"
+
+
+def release(key: str) -> None:
+    HOLDS.setdefault(key, threading.Event()).set()
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args: Any) -> None:
         pass
+
+    def do_POST(self) -> None:
+        plan = {k: v[0] for k, v in parse_qs(self.cookie("stream")).items()}
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        said = [m["content"] for m in body.get("messages", []) if m.get("role") == "user"]
+        stream = next((s for s in STREAMS.values() if said == [s["ask"]]), None)
+        if self.path != "/chat/stream" or not plan or stream is None:
+            self.send_error(501)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        try:
+            for item in stream["events"]:
+                key = event_key(item["event"])
+                if plan.get("cut") == key:
+                    return
+                if plan.get("hold") == key:
+                    HOLDS.setdefault(plan["key"], threading.Event()).wait(20)
+                time.sleep(float(plan.get("gap", "0.03")))
+                self.wfile.write(f"data: {json.dumps(item['event'])}\n\n".encode())
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def cookie(self, name: str) -> str:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == name:
+                return value
+        return ""
 
 
 @pytest.fixture(scope="module")
@@ -54,8 +98,10 @@ def recorded(messages: list[dict[str, str]]) -> dict[str, Any]:
     raise AssertionError(f"no recorded response for {said}")
 
 
-def load(browser: Any, site: str, held: list | None = None, sent: list | None = None, **context: Any) -> Any:
+def load(browser: Any, site: str, held: list | None = None, sent: list | None = None, stream: dict | None = None, **context: Any) -> Any:
     page = browser.new_context(**context).new_page()
+    if stream is not None:
+        page.context.add_cookies([{"name": "stream", "value": urlencode(stream), "url": site}])
     page.route("**/health", lambda route: route.fulfill(json=HEALTH))
 
     def chat(route: Any) -> None:
@@ -71,8 +117,16 @@ def load(browser: Any, site: str, held: list | None = None, sent: list | None = 
     return page
 
 
-def open_page(browser: Any, site: str, held: list | None = None, sent: list | None = None, **context: Any) -> Any:
-    page = load(browser, site, held=held, sent=sent, **context)
+def take(page: Any, held: list) -> Any:
+    for _ in range(100):
+        if held:
+            return held.pop()
+        page.wait_for_timeout(50)
+    raise AssertionError("the chat request never came")
+
+
+def open_page(browser: Any, site: str, held: list | None = None, sent: list | None = None, stream: dict | None = None, **context: Any) -> Any:
+    page = load(browser, site, held=held, sent=sent, stream=stream, **context)
     page.click("#launcher")
     expect(page.locator("#welcome")).to_be_visible()
     return page
@@ -131,9 +185,9 @@ def test_starting_over_during_a_reply_drops_the_late_answer(browser: Any, site: 
     page = open_page(browser, site, held=held, viewport=DESKTOP)
     starter(page, "Track an order")
     expect(page.locator("#typing")).to_be_visible()
+    route = take(page, held)
     page.click("#restart")
     expect(page.locator("#welcome")).to_be_visible()
-    route = held.pop()
     route.fulfill(json=recorded(route.request.post_data_json["messages"]))
     page.wait_for_timeout(400)
     expect(page.locator("#log")).not_to_contain_text("1Z999AA10123456784")
@@ -149,6 +203,8 @@ def test_the_phone_layout_fills_the_screen_without_sideways_scrolling(browser: A
     expect(card).to_be_visible()
     card_box = card.bounding_box()
     assert card_box["x"] >= 0 and card_box["x"] + card_box["width"] <= 375
+    assert page.evaluate("document.querySelector('#chat').scrollTop") == 0
+    assert page.locator(".chat__head").bounding_box()["y"] == 0
     assert page.evaluate("document.documentElement.scrollWidth") <= 375
     assert page.evaluate("document.querySelector('#log').scrollWidth <= document.querySelector('#log').clientWidth")
 
@@ -288,11 +344,11 @@ def test_a_quick_reply_sends_the_change_with_the_email_from_the_chat(browser: An
     page = load(browser, site, held=held, viewport=DESKTOP)
     page.click("#launcher")
     ask(page, LOOKUP_OPEN)
-    route = held.pop()
+    route = take(page, held)
     route.fulfill(json=recorded(route.request.post_data_json["messages"]))
     page.locator("#actions .chip-btn", has_text="Cancel it").click()
     expect(page.locator(".msg--user .bubble").last).to_have_text("Please cancel order #1023. My email is maya.thompson@example.com.")
-    assert held[-1].request.post_data_json["messages"][-1]["content"] == "Please cancel order #1023. My email is maya.thompson@example.com."
+    assert take(page, held).request.post_data_json["messages"][-1]["content"] == "Please cancel order #1023. My email is maya.thompson@example.com."
 
 
 def test_product_answers_show_cards_that_add_to_the_cart(browser: Any, site: str) -> None:
@@ -718,7 +774,7 @@ STEP_HELP = [
 
 
 def test_each_step_has_a_plain_sentence_in_the_details_tooltips_and_for_screen_readers(browser: Any, site: str) -> None:
-    page = open_page(browser, site, viewport=DESKTOP)
+    page = open_page(browser, site, viewport=TABLET)
     starter(page, "Track an order")
     rail = page.locator(".rail").last
     expect(rail).to_be_visible()
@@ -783,3 +839,148 @@ def test_how_it_works_plays_the_path_of_the_picked_request(browser: Any, site: s
     expect(box.locator('.trail__plate[data-node="guard"]')).to_have_attribute("data-state", "block")
     expect(box.locator(".stops li")).to_have_count(4)
     assert box.locator('.trail__plate[data-node="route"][data-state]').count() == 0
+
+
+def blocks(page: Any) -> list[str]:
+    return page.locator("#log .msg").evaluate_all("els => els.map(e => e.className)")
+
+
+def test_live_steps_light_in_order_and_the_order_card_comes_before_the_text(browser: Any, site: str) -> None:
+    sent: list = []
+    page = open_page(browser, site, sent=sent, stream={"hold": "STEP_FINISHED:order_tools", "key": "order"}, viewport=DESKTOP)
+    starter(page, "Track an order")
+    rows = page.locator("#agentSteps .tl")
+    expect(rows).to_have_count(3)
+    assert rows.evaluate_all("els => els.map(e => e.dataset.step)") == ["guard", "route", "order_tools"]
+    expect(rows.nth(2)).to_have_class(re.compile("is-running"))
+    expect(rows.nth(1).locator(".tl__time")).to_have_text("1.76s")
+    expect(page.locator("#agentStepsTitle")).to_have_text("Steps as they run")
+    trail = page.locator("#agentTrail")
+    expect(trail.locator('.trail__plate[data-node="order_tools"]')).to_have_class(re.compile("is-now"))
+    for node in ("message", "guard", "route", "order_tools"):
+        expect(trail.locator(f'.trail__plate[data-node="{node}"]')).to_have_attribute("data-state", "on")
+    assert trail.locator('.trail__plate[data-node="verify"][data-state]').count() == 0
+    expect(page.locator(".live-status")).to_have_text("Looking up order #1001")
+    expect(page.locator("#log .order-card")).to_be_visible()
+    expect(page.locator("#log")).not_to_contain_text("has shipped")
+    release("order")
+    expect(page.locator(".msg__meta--btn")).to_be_visible()
+    expect(page.locator("#log .order-card")).to_have_count(1)
+    expect(page.locator("#log .msg--live")).to_have_count(0)
+    agent = [c for c in blocks(page) if "msg--agent" in c]
+    assert len(agent) == 2 and "msg--first" in agent[0] and "msg--card" in agent[1]
+    expect(page.locator("#log .msg--agent .bubble").first).to_contain_text("has shipped")
+    expect(rows).to_have_count(4)
+    expect(rows.nth(3)).to_have_attribute("data-step", "verify")
+    expect(page.locator("#agentStepsTitle")).to_have_text("Steps of the last reply")
+    expect(trail.locator("[data-trail-tag]")).to_have_text("Your last message")
+    assert sent == []
+
+
+def test_the_gate_turns_amber_and_ticks_its_checks_before_the_confirm_card(browser: Any, site: str) -> None:
+    page = open_page(browser, site, stream={"hold": "TEXT_MESSAGE_START:", "key": "gate"}, viewport=DESKTOP)
+    starter(page, "Cancel an order")
+    gate = page.locator('#agentSteps .tl[data-step="gate"]')
+    expect(gate).to_have_class(re.compile("is-wait"))
+    expect(gate.locator(".tl__ticks li")).to_have_count(4)
+    expect(gate.locator(".tl__ticks li").first).to_have_text("The email matches the order")
+    expect(gate.locator(".tl__note")).to_have_text("waiting for your yes")
+    expect(page.locator('#agentTrail .trail__plate[data-node="gate"]')).to_have_attribute("data-state", "wait")
+    expect(page.locator(".live-status")).to_have_text("Checking the reply against store records")
+    expect(page.locator(".confirm")).to_have_count(0)
+    release("gate")
+    expect(page.locator(".confirm").first).to_contain_text("Cancel order #1023")
+    expect(page.locator("#log .order-card, #log .msg--live")).to_have_count(0)
+    expect(gate.locator(".tl__ticks li")).to_have_count(4)
+
+
+def test_new_chat_during_a_live_reply_drops_the_rest_of_the_stream(browser: Any, site: str) -> None:
+    sent: list = []
+    page = open_page(browser, site, sent=sent, stream={"hold": "STEP_FINISHED:order_tools", "key": "restart"}, viewport=DESKTOP)
+    starter(page, "Track an order")
+    expect(page.locator("#log .order-card")).to_be_visible()
+    page.click("#restart")
+    expect(page.locator("#welcome")).to_be_visible()
+    release("restart")
+    page.wait_for_timeout(500)
+    expect(page.locator("#log .order-card, #log .msg--live, #log .msg--failed")).to_have_count(0)
+    expect(page.locator("#log")).not_to_contain_text("1Z999AA10123456784")
+    expect(page.locator("#agentSteps .tl")).to_have_count(0)
+    expect(page.locator("#agentStepsTitle")).to_have_text("Steps of the last reply")
+    expect(page.locator("#input")).to_be_enabled()
+    assert sent == []
+
+
+def test_a_stream_that_never_starts_falls_back_to_chat(browser: Any, site: str) -> None:
+    sent: list = []
+    page = load(browser, site, sent=sent, stream={"gap": "0"}, viewport=DESKTOP)
+    page.route("**/chat/stream", lambda route: route.abort())
+    page.click("#launcher")
+    starter(page, "Track an order")
+    expect(page.locator(".msg__meta--btn")).to_be_visible()
+    expect(page.locator("#log .order-card")).to_have_count(1)
+    expect(page.locator("#agentSteps .tl")).to_have_count(4)
+    assert len(sent) == 1
+
+
+def test_a_stream_that_breaks_after_it_starts_shows_the_error_and_try_again(browser: Any, site: str) -> None:
+    sent: list = []
+    page = open_page(browser, site, sent=sent, stream={"cut": "STEP_STARTED:verify"}, viewport=DESKTOP)
+    starter(page, "Track an order")
+    expect(page.locator(".msg--failed")).to_be_visible()
+    expect(page.locator("#log .order-card, #log .msg--live")).to_have_count(0)
+    expect(page.locator("#agentSteps")).to_contain_text("did not come through")
+    assert sent == []
+    page.context.clear_cookies()
+    page.get_by_role("button", name="Try again").click()
+    expect(page.locator("#log .order-card")).to_have_count(1)
+    expect(page.locator(".msg--failed")).to_have_count(0)
+    assert len(sent) == 1
+
+
+def test_reduced_motion_shows_live_steps_without_walking_or_counting(browser: Any, site: str) -> None:
+    page = open_page(browser, site, stream={"hold": "STEP_FINISHED:order_tools", "key": "still"}, viewport=DESKTOP, reduced_motion="reduce")
+    starter(page, "Track an order")
+    running = page.locator("#agentSteps .tl.is-running")
+    expect(running).to_have_attribute("data-step", "order_tools")
+    expect(running.locator(".tl__time")).to_have_text("")
+    expect(page.locator('#agentTrail .trail__plate[data-node="order_tools"]')).to_have_attribute("data-state", "on")
+    page.wait_for_timeout(300)
+    assert page.locator("#agentTrail.is-walking, #agentTrail .is-walking").count() == 0
+    assert page.evaluate("document.getAnimations().filter(a => a instanceof CSSAnimation && a.playState === 'running').length") == 0
+    release("still")
+    expect(page.locator(".msg__meta--btn")).to_be_visible()
+    expect(page.locator("#agentSteps .tl.is-running")).to_have_count(0)
+
+
+@pytest.mark.parametrize(("context", "target"), [({"viewport": TABLET}, "#seeInside"), (PHONE, "#strip")], ids=["tablet", "phone"])
+def test_the_tablet_button_and_the_phone_strip_name_the_live_step(browser: Any, site: str, context: dict, target: str) -> None:
+    key = f"name-{target}"
+    page = open_page(browser, site, stream={"hold": "STEP_FINISHED:order_tools", "key": key}, **context)
+    starter(page, "Track an order")
+    expect(page.locator(target)).to_contain_text("Now: Order tools")
+    expect(page.locator("#chat")).to_have_attribute("data-inside", "live")
+    release(key)
+    expect(page.locator(target)).not_to_contain_text("Now:")
+    expect(page.locator("#chat")).to_have_attribute("data-inside", "shown")
+    expect(page.locator(".msg--agent .rail").last).to_be_visible()
+
+
+def test_on_desktop_each_reply_keeps_one_line_that_opens_its_steps(browser: Any, site: str) -> None:
+    page = open_page(browser, site, viewport=DESKTOP, reduced_motion="reduce")
+    starter(page, "Cancel an order")
+    page.locator(".confirm").first.get_by_role("button", name="No, keep it").click()
+    expect(page.locator(".msg__meta--btn")).to_have_count(2)
+    assert page.locator("#log .brain:visible, #log .msg__meta--text:visible").count() == 0
+    first, last = page.locator(".msg__meta--btn").first, page.locator(".msg__meta--btn").last
+    expect(last).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('#agentSteps .tl[data-step="confirm"] .tl__note')).to_have_text("read as a no")
+    first.click()
+    expect(first).to_have_attribute("aria-pressed", "true")
+    expect(last).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("#agentStepsTitle")).to_have_text("Steps of an earlier reply")
+    expect(page.locator("#agentTrail [data-trail-tag]")).to_have_text("An earlier message")
+    expect(page.locator('#agentSteps .tl[data-step="gate"]')).to_have_class(re.compile("is-wait"))
+    last.click()
+    expect(page.locator("#agentStepsTitle")).to_have_text("Steps of the last reply")
+
