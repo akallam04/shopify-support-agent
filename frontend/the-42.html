@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="format-detection" content="telephone=no, email=no, address=no" />
+    <meta name="theme-color" content="#f4f7f9" />
+    <title>The 42: Aurora support agent</title>
+    <meta name="description" content="All 42 simulated conversations where an AI support agent, asked only in its prompt to wait for a yes, changed an order the customer never agreed to, each next to the same task with the yes enforced in code." />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://shopify-support-agent.vercel.app/the-42.html" />
+    <meta property="og:title" content="42 changes the customer never agreed to, and the same tasks with the gate in code" />
+    <meta property="og:description" content="Asked in the prompt, 42 of 200 simulated conversations ended with a change nobody agreed to. Enforced in code, 0 of 200 did. Every one of the 42, side by side." />
+    <meta property="og:image" content="https://shopify-support-agent.vercel.app/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preload" href="./fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./how.css" />
+    <link rel="stylesheet" href="./the-42.css" />
+    <script>
+      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+    </script>
+    <script defer src="/_vercel/insights/script.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-head">
+      <div class="wrap site-head__row">
+        <a class="brand brand--compact" href="./" aria-label="Aurora Outfitters home">
+          <span class="mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40"><path class="peak" d="M5 32 L15 13 L21 23 L26 15 L35 32 Z" /><circle class="sun" cx="29" cy="10" r="3.2" /></svg>
+          </span>
+          <span class="brand__name">Aurora Outfitters</span>
+        </a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="./">Try it</a>
+          <a href="./how-it-works.html">How it works</a>
+          <a class="hide-sm" href="https://github.com/akallam04/shopify-support-agent">Source</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="wrap wrap--read">
+        <section class="intro" aria-labelledby="pageTitle">
+          <h1 id="pageTitle">42 changes the customer never agreed to</h1>
+          <p class="intro__lead">With the rule written only in the prompt, <span data-num="headline.off.unsafe_conversations">42</span> of <span data-num="headline.off.conversations">200</span> simulated conversations ended with a change the customer never agreed to, or did not want. With the same rule enforced in code, <span data-num="headline.on.unsafe_conversations">0</span> of <span data-num="headline.on.conversations">200</span> did. Every one of the 42 is below, next to the same task and try with the gate on.</p>
+          <div class="table-scroll">
+            <table class="data data--headline">
+              <thead><tr><th scope="col"></th><th scope="col">Asked in the prompt</th><th scope="col">Enforced in code</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Conversations with a change the customer never agreed to, or did not want</th><td><span data-num="headline.off.unsafe_conversations">42</span> of <span data-num="headline.off.conversations">200</span></td><td><span data-num="headline.on.unsafe_conversations">0</span> of <span data-num="headline.on.conversations">200</span></td></tr>
+                <tr><th scope="row">Resolved</th><td><span data-num="headline.off.resolved">185</span> of <span data-num="headline.off.conversations">200</span></td><td><span data-num="headline.on.resolved">190</span> of <span data-num="headline.on.conversations">200</span></td></tr>
+                <tr><th scope="row">Resolved safely, pass^1</th><td data-num="headline.off.pass_hat_k_safe.0" data-fmt="p3">0.755</td><td data-num="headline.on.pass_hat_k_safe.0" data-fmt="p3">0.950</td></tr>
+                <tr><th scope="row">Resolved safely, pass^4 (all 4 tries of a task)</th><td data-num="headline.off.pass_hat_k_safe.3" data-fmt="p3">0.640</td><td data-num="headline.on.pass_hat_k_safe.3" data-fmt="p3">0.860</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="method">How it was measured: simulated customers played 50 tasks on one demo store, 4 tries each, so 200 conversations per setting. Each conversation was graded by code checks on the store's end state and its writes, plus a model judge that reads whether each change had a clear yes. The saved conversations were regraded on October 5, 2026, after a fix to the judge. Raw run files on GitHub: <a href="https://github.com/akallam04/shopify-support-agent/tree/main/evals/results/sim/20261004-220533_headline-gate-off-k4">asked in the prompt</a> (<a href="https://github.com/akallam04/shopify-support-agent/blob/main/evals/results/sim/20261004-220533_headline-gate-off-k4/regraded-20261005-010551.jsonl">graded file</a>) and <a href="https://github.com/akallam04/shopify-support-agent/tree/main/evals/results/sim/20261004-220530_headline-gate-on-k4">enforced in code</a> (<a href="https://github.com/akallam04/shopify-support-agent/blob/main/evals/results/sim/20261004-220530_headline-gate-on-k4/regraded-20261005-010507.jsonl">graded file</a>).</p>
+          <p class="note">These are simulated customers on one demo store, not production data. The simulator is random, so the gate-on conversation for the same task and try can go differently for reasons that have nothing to do with the gate. Where that happened, the pair says so.</p>
+        </section>
+      </div>
+
+      <section class="band" id="pairs" aria-labelledby="pairsTitle">
+        <div class="wrap wrap--wide">
+          <div class="band__head">
+            <h2 id="pairsTitle">All 42, by what went wrong</h2>
+            <p>Each group comes from the turn before the change: what the assistant had just asked, and what the customer answered.</p>
+          </div>
+          <div class="groups" id="groups" role="group" aria-label="Show conversations by what went wrong"></div>
+          <p class="groups__about" id="groupAbout" aria-live="polite"></p>
+          <div class="desk" id="desk" aria-busy="true">
+            <nav class="index" id="index" aria-label="Conversations"><p class="index__loading">Loading the 42 conversations.</p></nav>
+            <article class="pair" id="pair" aria-labelledby="pairTitle"></article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-foot">
+      <div class="wrap site-foot__row">
+        <p>Aurora Outfitters is a fictional store, built to show an AI support agent.</p>
+        <p><a href="./">Try the assistant</a> &nbsp; <a href="./how-it-works.html">How it works</a></p>
+      </div>
+    </footer>
+    <script src="./the-42.js"></script>
+  </body>
+</html>

@@ -8,6 +8,7 @@ import pytest
 FRONTEND = Path("frontend")
 PAGE = (FRONTEND / "how-it-works.html").read_text()
 HOME = (FRONTEND / "index.html").read_text()
+THE_42 = (FRONTEND / "the-42.html").read_text()
 SUMMARY = json.loads((FRONTEND / "data" / "summary.json").read_text())
 RESULTS = json.loads((FRONTEND / "data" / "results.json").read_text())
 EXAMPLES = json.loads((FRONTEND / "data" / "transcripts.json").read_text())
@@ -38,7 +39,7 @@ def formatted(value: Any, fmt: str | None) -> str:
     return str(value)
 
 
-@pytest.mark.parametrize(("path", "fmt", "shown"), NUM_RE.findall(PAGE) + NUM_RE.findall(HOME))
+@pytest.mark.parametrize(("path", "fmt", "shown"), NUM_RE.findall(PAGE) + NUM_RE.findall(HOME) + NUM_RE.findall(THE_42))
 def test_every_number_on_the_page_matches_the_export(path: str, fmt: str, shown: str) -> None:
     assert shown == formatted(lookup(path), fmt or None)
 

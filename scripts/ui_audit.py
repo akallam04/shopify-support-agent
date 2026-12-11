@@ -5,7 +5,8 @@
 Chat replies come from tests/e2e/fixtures.json, so nothing reaches the API. The sizes run from a
 320-pixel phone to 1366 by 768 and 1440 by 900 laptops. The states cover the store, the assistant
 console with its agent panel (beside the chat on a laptop, a drawer on a tablet, and a strip that
-opens a sheet on a phone), the reply cards, errors, the tour, the How it works page, and two replies
+opens a sheet on a phone), the reply cards, errors, the tour, the How it works page, the page of the 42
+conversations (top, filtered, a shared link to one pair, and its data failing to load), and two replies
 caught while their steps are still running. Those two come from tests/e2e/streams.json, sent as an
 event stream that pauses at a chosen event while the screenshot is taken. Writes one PNG per state
 and width, a contact sheet per state with every width side by side, and report.json with each
@@ -362,7 +363,29 @@ def how_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
     page.context.close()
 
 
-GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, card_states, error_states, tour_states, how_states, live_states)
+def the_42_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
+    page = open_page(browser, site, width, path="/the-42.html")
+    page.locator(".pair__title").wait_for()
+    audit.shot(page, "24-the-42-top", width)
+    audit.shot(page, "25-the-42-full-page", width, full=True)
+    page.locator('.group[data-group="email"]').click()
+    page.locator("#pairs").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    audit.shot(page, "26-the-42-filtered", width)
+    page.context.close()
+    page = open_page(browser, site, width, path="/the-42.html#confirm-decline-after-fee-try-1")
+    page.locator(".turn--changed").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    audit.shot(page, "27-the-42-marked-turns", width)
+    page.context.close()
+    page = open_page(browser, site, width, path="/the-42.html", block="data/the-42.json")
+    page.locator("#index .load-failed").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    audit.shot(page, "28-the-42-data-failed", width)
+    page.context.close()
+
+
+GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, card_states, error_states, tour_states, how_states, live_states, the_42_states)
 
 
 def main() -> None:

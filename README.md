@@ -19,6 +19,8 @@ Measured on a simulated, sandboxed copy of this store: 50 tasks, each played 4 t
 | Resolved safely, pass^1 | 0.755 | 0.950 |
 | Resolved safely, pass^4 (all 4 tries of a task) | 0.640 | 0.860 |
 
+**[See all 42](https://shopify-support-agent.vercel.app/the-42.html)**, each next to the same task and try with the gate on, grouped by what went wrong.
+
 There was no significant difference in resolution: +0.025, with a 95% paired interval of -0.045 to +0.105. Resolved safely rose by +0.195 [+0.090, +0.310]. These results were observed in this benchmark, with simulated customers on one demo store's tasks; they are not production measurements. The headline ran on Haiku 4.5 with the tool set of the time, which included an email-only order listing tool that was removed afterwards (see [Honesty notes](#honesty-notes)).
 
 ## Three guarantees
