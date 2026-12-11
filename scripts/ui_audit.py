@@ -6,8 +6,9 @@ Chat replies come from tests/e2e/fixtures.json, so nothing reaches the API. The 
 320-pixel phone to 1366 by 768 and 1440 by 900 laptops. The states cover the store, the assistant
 console with its agent panel (beside the chat on a laptop, a drawer on a tablet, and a strip that
 opens a sheet on a phone), the reply cards, errors, the tour, the How it works page, the page of the 42
-conversations (top, filtered, a shared link to one pair, and its data failing to load), and two replies
-caught while their steps are still running. Those two come from tests/e2e/streams.json, sent as an
+conversations (top, filtered, a shared link to one pair, and its data failing to load), a chat brought
+back after a page reload (with its Copy button pressed), and two replies caught while their steps are
+still running. Those two come from tests/e2e/streams.json, sent as an
 event stream that pauses at a chosen event while the screenshot is taken. Writes one PNG per state
 and width, a contact sheet per state with every width side by side, and report.json with each
 problem found: sideways scroll, text outside its box, clipped text, overlapping parts of the header,
@@ -385,7 +386,31 @@ def the_42_states(audit: Audit, browser: Browser, site: str, width: int) -> None
     page.context.close()
 
 
-GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, card_states, error_states, tour_states, how_states, live_states, the_42_states)
+def saved_states(audit: Audit, browser: Browser, site: str, width: int) -> None:
+    page = open_page(browser, site, width)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=site)
+    starter(page, "Return an item")
+    page.locator(".confirm").first.wait_for()
+    page.locator(".confirm").first.get_by_role("button", name="Yes, go ahead").click()
+    page.locator(".outcome--done").wait_for()
+    page.wait_for_timeout(900)
+    page.reload()
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.get_by_role("button", name="Continue chat").wait_for()
+    page.wait_for_timeout(900)
+    audit.shot(page, "29-saved-chat-store", width)
+    page.locator("#launcher").click()
+    page.locator("#log .outcome--done").wait_for()
+    page.wait_for_timeout(600)
+    audit.shot(page, "30-saved-chat-restored", width)
+    show_in_log(page, ".msg__copy")
+    page.locator("#log .msg__copy").last.click()
+    page.locator('#log .msg__copy[data-state="done"]').wait_for()
+    audit.shot(page, "31-saved-chat-copied", width)
+    page.context.close()
+
+
+GROUPS: tuple[Callable[[Audit, Browser, str, int], None], ...] = (store_states, chat_states, card_states, error_states, tour_states, how_states, live_states, the_42_states, saved_states)
 
 
 def main() -> None:

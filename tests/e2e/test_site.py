@@ -1,19 +1,16 @@
-import functools
 import json
 import re
 import threading
-import time
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Iterator
-from urllib.parse import parse_qs, urlencode
+from typing import Any
+from urllib.parse import urlencode
 
 import pytest
+from site_server import HOLDS, release
 
 playwright = pytest.importorskip("playwright.sync_api")
 expect = playwright.expect
 
-FRONTEND = Path("frontend")
 FIXTURES = json.loads(Path("tests/e2e/fixtures.json").read_text())
 CANCEL = "Please cancel order #1023. My email is maya.thompson@example.com. I ordered it by mistake."
 TRACK = "Where is my order #1001? My email is maya.thompson@example.com"
@@ -24,69 +21,6 @@ HEALTH = {"status": "ok", "release": "e2e"}
 DESKTOP = {"width": 1280, "height": 800}
 PHONE = {"viewport": {"width": 375, "height": 812}, "is_mobile": True, "has_touch": True}
 RESULTS = json.loads(Path("frontend/data/results.json").read_text())
-STREAMS = json.loads(Path("tests/e2e/streams.json").read_text())["streams"]
-HOLDS: dict[str, threading.Event] = {}
-
-
-def event_key(event: dict[str, Any]) -> str:
-    return f"{event['type']}:{event.get('stepName') or event.get('toolCallName') or event.get('name') or ''}"
-
-
-def release(key: str) -> None:
-    HOLDS.setdefault(key, threading.Event()).set()
-
-
-class QuietHandler(SimpleHTTPRequestHandler):
-    def log_message(self, *args: Any) -> None:
-        pass
-
-    def do_POST(self) -> None:
-        plan = {k: v[0] for k, v in parse_qs(self.cookie("stream")).items()}
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        said = [m["content"] for m in body.get("messages", []) if m.get("role") == "user"]
-        stream = next((s for s in STREAMS.values() if said == [s["ask"]]), None)
-        if self.path != "/chat/stream" or not plan or stream is None:
-            self.send_error(501)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
-        try:
-            for item in stream["events"]:
-                key = event_key(item["event"])
-                if plan.get("cut") == key:
-                    return
-                if plan.get("hold") == key:
-                    HOLDS.setdefault(plan["key"], threading.Event()).wait(20)
-                time.sleep(float(plan.get("gap", "0.03")))
-                self.wfile.write(f"data: {json.dumps(item['event'])}\n\n".encode())
-                self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-
-    def cookie(self, name: str) -> str:
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            key, _, value = part.strip().partition("=")
-            if key == name:
-                return value
-        return ""
-
-
-@pytest.fixture(scope="module")
-def site() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(FRONTEND)))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
-
-
-@pytest.fixture(autouse=True)
-def close_pages(browser: Any) -> Iterator[None]:
-    yield
-    for context in browser.contexts:
-        context.close()
 
 
 def recorded(messages: list[dict[str, str]]) -> dict[str, Any]:
@@ -101,6 +35,8 @@ def recorded(messages: list[dict[str, str]]) -> dict[str, Any]:
 def load(browser: Any, site: str, held: list | None = None, sent: list | None = None, stream: dict | None = None, **context: Any) -> Any:
     page = browser.new_context(**context).new_page()
     if stream is not None:
+        if "key" in stream:
+            HOLDS[stream["key"]] = threading.Event()
         page.context.add_cookies([{"name": "stream", "value": urlencode(stream), "url": site}])
     page.route("**/health", lambda route: route.fulfill(json=HEALTH))
 

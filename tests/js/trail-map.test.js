@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { WIDE, TALL, EXAMPLES, NODES, pathFromTrace } = require("../../frontend/trail-map.js");
+const { WIDE, TALL, COMPACT, EXAMPLES, NODES, pathFromTrace } = require("../../frontend/trail-map.js");
 
 const read = (file) => JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
 const fixtures = read("../e2e/fixtures.json");
@@ -30,10 +30,30 @@ test("every example path walks only trails the map draws", () => {
   }
 });
 
-test("the phone layout has the same signs and trails as the wide one", () => {
-  assert.deepStrictEqual(Object.keys(TALL.nodes).sort(), Object.keys(WIDE.nodes).sort());
-  assert.deepStrictEqual(Object.keys(TALL.edges).sort(), Object.keys(WIDE.edges).sort());
+test("the phone and panel layouts have the same signs and trails as the wide one", () => {
+  for (const layout of [TALL, COMPACT]) {
+    assert.deepStrictEqual(Object.keys(layout.nodes).sort(), Object.keys(WIDE.nodes).sort());
+    assert.deepStrictEqual(Object.keys(layout.edges).sort(), Object.keys(WIDE.edges).sort());
+  }
   assert.deepStrictEqual(Object.keys(WIDE.nodes).sort(), Object.keys(NODES).sort());
+});
+
+test("the panel never draws its map narrower than the layout, so text keeps its size", () => {
+  const css = fs.readFileSync(path.join(__dirname, "../../frontend/style.css"), "utf8");
+  const sizes = [...css.matchAll(/--map-w: clamp\((\d+)px, calc\(\(100dvh - \d+px\) \/ ([\d.]+)\), (\d+)px\)/g)];
+  assert.strictEqual(sizes.length, 2);
+  for (const [, low, aspect, high] of sizes) {
+    assert.strictEqual(Number(low), COMPACT.w);
+    assert.ok(Number(high) >= Number(low));
+    assert.ok(Math.abs(Number(aspect) - COMPACT.h / COMPACT.w) < 0.01, `aspect ${aspect} vs ${COMPACT.h / COMPACT.w}`);
+  }
+  assert.ok(COMPACT.font >= 11 && COMPACT.time >= 10);
+  const rows = {};
+  for (const [id, [x, y]] of Object.entries(COMPACT.nodes)) (rows[y] = rows[y] || []).push([x, id]);
+  for (const row of Object.values(rows)) {
+    row.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < row.length; i++) assert.ok(row[i][0] - row[i - 1][0] >= 84, `${row[i - 1][1]} and ${row[i][1]} sit too close`);
+  }
 });
 
 test("the caption says what happened on each recorded turn", () => {

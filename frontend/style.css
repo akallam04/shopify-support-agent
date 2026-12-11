@@ -650,7 +650,7 @@ button { font: inherit; color: inherit; }
 .trail__sign { fill: var(--paper); stroke: #c2ced7; stroke-width: 1.3; transition: fill 0.35s ease, stroke 0.35s ease; }
 .trail__ring { fill: none; stroke: var(--amber); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
 .trail__label { fill: var(--granite); font-family: var(--display); font-size: var(--plate-font, 13px); font-weight: 650; letter-spacing: -0.005em; transition: fill 0.35s ease; }
-.trail__time { fill: var(--granite); font-family: var(--font); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.trail__time { fill: var(--granite); font-family: var(--font); font-size: var(--time-font, 11.5px); font-weight: 600; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 
 .trail__plate[data-state] .trail__sign { fill: var(--glacier-deep); stroke: var(--glacier-deep); }
 .trail__plate[data-state] .trail__label { fill: #fff; }
@@ -701,7 +701,7 @@ button { font: inherit; color: inherit; }
 .trail--night .trail__line { color: #fff; font-size: 15.5px; }
 .trail--night .trail__detail { display: none; }
 .trail--night .trail__map { padding: 0; }
-.trail--night .trail__svg.is-tall { width: var(--map-w, 330px); max-width: 100%; margin: 0 auto; }
+.trail--night .trail__svg.is-tall { width: var(--map-w, 256px); max-width: 100%; margin: 0 auto; }
 .trail--night .trail__edge { stroke: #34506a; }
 .trail--night .trail__walk { stroke: var(--aurora-1); filter: drop-shadow(0 0 5px rgba(47, 208, 168, 0.75)); }
 .trail--night .trail__sign { fill: #132538; stroke: #2f4a63; }
@@ -1357,6 +1357,45 @@ html.console-open { overflow: hidden; }
 
 .msg__meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--stone); font-size: 13px; }
 .msg__meta--btn { display: none; }
+.msg__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+
+.msg__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin: -4px 0;
+  padding: 4px 10px 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--stone);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.msg__copy svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.msg__copy[data-state="done"] { color: var(--pine); }
+.msg__copy[data-state="failed"] { color: var(--rose); }
+
+@media (hover: hover) {
+  .msg__copy:hover { border-color: var(--line); color: var(--ink); }
+}
+
+@media (pointer: coarse) {
+  .msg__copy { min-height: 40px; }
+}
+
+.chat-note { align-self: center; max-width: 40ch; margin: 0; color: var(--stone); font-size: 13px; text-align: center; }
+
+.is-restored,
+.is-restored::before,
+.is-restored::after,
+.is-restored *,
+.is-restored *::before,
+.is-restored *::after { animation: none !important; }
 
 @media (min-width: 1024px) {
   .msg__meta--text,
@@ -2201,12 +2240,12 @@ html.console-open { overflow: hidden; }
   scrollbar-color: #34506a transparent;
 }
 
-.trail--night { --map-w: clamp(230px, calc((100dvh - 360px) / 1.97), 320px); }
+.trail--night { --map-w: clamp(256px, calc((100dvh - 360px) / 1.47), 300px); }
 
 @property --map-w {
   syntax: "<length>";
   inherits: true;
-  initial-value: 330px;
+  initial-value: 256px;
 }
 
 @media (min-width: 1024px) {
@@ -2218,7 +2257,7 @@ html.console-open { overflow: hidden; }
     padding: 14px 22px 12px;
     background: var(--night-deep);
     box-shadow: 0 18px 18px -16px rgba(4, 10, 18, 0.95);
-    --map-w: clamp(190px, calc((100dvh - 430px) / 1.97), 272px);
+    --map-w: clamp(256px, calc((100dvh - 430px) / 1.47), 272px);
   }
 }
 .agent__part h3 { margin-bottom: 12px; color: var(--night-mute); font-family: var(--font); font-size: 13px; font-weight: 650; }
@@ -2329,7 +2368,7 @@ html.console-open { overflow: hidden; }
   .timeline.is-live .tl__ticks li { animation: tick-in 0.36s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 260ms + 120ms); }
   .live-dot { animation: pulse 1.2s ease-in-out infinite; }
   .live-status { animation: status-in 0.32s var(--ease-out) both; }
-  .msg > .msg__meta,
+  .msg > .msg__foot,
   .msg > .brain { animation: rise 0.4s var(--ease-out) both; animation-delay: var(--reveal, 0ms); }
   html.is-morphing .ask::after { display: none; }
   html.is-morphing.console-open .ask { view-transition-name: none; }

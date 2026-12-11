@@ -244,7 +244,7 @@ function lockComposer(on) {
   inputEl.placeholder = on ? "Tour playing" : PLACEHOLDER;
 }
 
-function stopTour({ welcome = true } = {}) {
+function stopTour({ welcome = true, restore = true } = {}) {
   if (!tour) return;
   clearTimeout(tour.timer);
   clearTimeout(tour.anim);
@@ -253,6 +253,7 @@ function stopTour({ welcome = true } = {}) {
   chatEl.classList.remove("is-touring");
   lockComposer(false);
   clearChat();
+  if (restore && restoreChat()) return;
   if (welcome) ensureWelcome();
 }
 
@@ -272,7 +273,7 @@ function tourFailed() {
 
 async function startTour(from = null) {
   if (!chatEl.classList.contains("is-open")) openChat({ focus: false, from });
-  stopTour({ welcome: false });
+  stopTour({ welcome: false, restore: false });
   tour = { at: -1, playing: !REDUCED_MOTION.matches, timer: null, anim: null, remaining: 0, startedAt: 0 };
   trailUsed = true;
   chatEl.classList.add("is-touring");

@@ -62,20 +62,23 @@
   };
 
   const PAIR_RE = /(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g;
-  const TALL = { w: 330, down: 0.74, across: 1.08, spine: 152 };
+  const TALL = { w: 330, down: 0.74, across: 1.08, spine: 152, font: 13 };
+  const SNUG = { w: 256, down: 0.42, across: 0.88, spine: 152, font: 12, time: 10.5, plate: 24, pad: 8, timeGap: 13, foot: 6 };
 
-  function turned(layout) {
-    const flip = (x, y) => [Math.round(TALL.w / 2 + (y - TALL.spine) * TALL.across), Math.round(x * TALL.down)];
+  function turned(layout, shape) {
+    const flip = (x, y) => [Math.round(shape.w / 2 + (y - shape.spine) * shape.across), Math.round(x * shape.down)];
     const nodes = {};
     for (const [id, [x, y]] of Object.entries(layout.nodes)) nodes[id] = flip(x, y);
     const edges = {};
     for (const [key, d] of Object.entries(layout.edges)) {
       edges[key] = d.replace(PAIR_RE, (_, x, y) => flip(Number(x), Number(y)).join(","));
     }
-    return { w: TALL.w, h: Math.round(layout.w * TALL.down), font: 13, nodes, edges, tall: true };
+    const { w, font, time, plate, pad, timeGap } = shape;
+    return { w, h: Math.round(layout.w * shape.down) + (shape.foot || 0), font, time, plate, pad, timeGap, nodes, edges, tall: true };
   }
 
-  const TALL_LAYOUT = turned(WIDE);
+  const TALL_LAYOUT = turned(WIDE, TALL);
+  const COMPACT = turned(WIDE, SNUG);
 
   const EXAMPLES = {
     product: {
@@ -218,6 +221,10 @@
 
   const SVGNS = "http://www.w3.org/2000/svg";
   const PLATE_H = 28;
+  const TIME_FONT = 11.5;
+  const MIN_LABEL = 11.5;
+  const MIN_TIME = 10.5;
+  const grown = new Map();
   const STATES = new Set(["on", "ok", "wait", "hold", "block", "stop", "loop"]);
   let measure = null;
 
@@ -227,10 +234,10 @@
     return node;
   }
 
-  function plateWidth(text, size) {
+  function plateWidth(text, size, pad = size) {
     if (!measure) measure = document.createElement("canvas").getContext("2d");
     measure.font = `650 ${size}px "Plus Jakarta Sans", sans-serif`;
-    return Math.ceil(measure.measureText(text).width) + 2 * size;
+    return Math.ceil(measure.measureText(text).width) + 2 * pad;
   }
 
   function ease(t) {
@@ -240,6 +247,8 @@
   function build(layout) {
     const svg = svgEl("svg", { viewBox: `0 0 ${layout.w} ${layout.h}`, class: `trail__svg${layout.tall ? " is-tall" : ""}`, "aria-hidden": "true", focusable: "false" });
     svg.style.setProperty("--plate-font", `${layout.font}px`);
+    if (layout.time) svg.style.setProperty("--time-font", `${layout.time}px`);
+    const plateH = layout.plate || PLATE_H;
     const edges = svgEl("g", { class: "trail__edges" });
     const walks = svgEl("g", { class: "trail__walks" });
     const plates = svgEl("g", { class: "trail__plates" });
@@ -250,18 +259,18 @@
     }
     for (const [id, [x, y]] of Object.entries(layout.nodes)) {
       const label = NODES[id].label;
-      const w = plateWidth(label, layout.font);
+      const w = plateWidth(label, layout.font, layout.pad);
       const g = svgEl("g", { class: `trail__plate trail__plate--${id}`, "data-node": id, transform: `translate(${x} ${y})` });
       g.append(
-        svgEl("rect", { class: "trail__ring", x: -w / 2 - 4, y: -PLATE_H / 2 - 4, width: w + 8, height: PLATE_H + 8, rx: 11 }),
-        svgEl("rect", { class: "trail__sign", x: -w / 2, y: -PLATE_H / 2, width: w, height: PLATE_H, rx: 8 }),
+        svgEl("rect", { class: "trail__ring", x: -w / 2 - 4, y: -plateH / 2 - 4, width: w + 8, height: plateH + 8, rx: 11 }),
+        svgEl("rect", { class: "trail__sign", x: -w / 2, y: -plateH / 2, width: w, height: plateH, rx: 8 }),
       );
       const text = svgEl("text", { class: "trail__label", y: layout.font * 0.36, "text-anchor": "middle" });
       text.textContent = label;
-      const time = svgEl("text", { class: "trail__time", y: PLATE_H / 2 + 15, "text-anchor": "middle" });
+      const time = svgEl("text", { class: "trail__time", y: plateH / 2 + (layout.timeGap || 15), "text-anchor": "middle" });
       g.append(text, time);
       if (id === "reply") {
-        const flag = svgEl("g", { class: "trail__flag", transform: `translate(${-w / 2 + 12} ${-PLATE_H / 2})` });
+        const flag = svgEl("g", { class: "trail__flag", transform: `translate(${-w / 2 + 12} ${-plateH / 2})` });
         flag.append(svgEl("path", { class: "trail__pole", d: "M0 0 V-24" }), svgEl("path", { class: "trail__pennant", d: "M0 -24 L17 -18 L0 -12 Z" }));
         g.append(flag);
       }
@@ -273,6 +282,18 @@
     refs.hiker = hiker;
     svg.append(edges, walks, hiker, plates);
     return refs;
+  }
+
+  function fitted(base, shown) {
+    if (!(shown > 0)) return base;
+    const scale = shown / base.w;
+    const baseTime = base.time || TIME_FONT;
+    const font = Math.max(base.font, Math.ceil((MIN_LABEL / scale) * 2) / 2);
+    const time = Math.max(baseTime, Math.ceil((MIN_TIME / scale) * 2) / 2);
+    if (font === base.font && time === baseTime) return base;
+    const key = `${base.w}x${base.h}:${font}:${time}`;
+    if (!grown.has(key)) grown.set(key, { ...base, font, time, plate: Math.max(base.plate || PLATE_H, Math.round(font * 2)), pad: Math.round(font * 0.6) });
+    return grown.get(key);
   }
 
   function measureWalks(refs) {
@@ -293,6 +314,7 @@
     const stopsEl = figure.querySelector("[data-trail-stops]");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const wideAt = options.wideAt || 600;
+    const narrow = options.compact ? COMPACT : TALL_LAYOUT;
     const idle = options.idle || { headline: "Send a message to see the path it takes.", detail: "Each reply lights up the steps it ran, with real timings." };
     let refs = null;
     let current = null;
@@ -302,7 +324,7 @@
     let timers = [];
 
     function layoutFor() {
-      return box.clientWidth >= wideAt ? WIDE : TALL_LAYOUT;
+      return box.clientWidth >= wideAt ? WIDE : narrow;
     }
 
     function halt() {
@@ -562,12 +584,22 @@
     }
 
     function render(force = false) {
-      const layout = layoutFor();
+      const base = layoutFor();
+      const same = refs && refs.base === base;
+      let layout = same ? fitted(base, refs.svg.getBoundingClientRect().width) : base;
       if (!force && refs && refs.layout === layout) return;
       const walking = figure.classList.contains("is-walking");
       halt();
       refs = build(layout);
       box.replaceChildren(refs.svg);
+      if (!same) {
+        layout = fitted(base, refs.svg.getBoundingClientRect().width);
+        if (layout !== refs.layout) {
+          refs = build(layout);
+          box.replaceChildren(refs.svg);
+        }
+      }
+      refs.base = base;
       measureWalks(refs);
       if (live) redrawLive();
       else if (current && walking && !reduced.matches) walk(current);
@@ -679,7 +711,7 @@
     };
   }
 
-  const exported = { NODES, WIDE, TALL: TALL_LAYOUT, EXAMPLES, seqFromPath, pathFromTrace, formatMs, mountTrailMap };
+  const exported = { NODES, WIDE, TALL: TALL_LAYOUT, COMPACT, EXAMPLES, seqFromPath, pathFromTrace, formatMs, mountTrailMap };
   root.TrailMap = exported;
   if (typeof module !== "undefined" && module.exports) module.exports = exported;
 })(typeof window !== "undefined" ? window : globalThis);

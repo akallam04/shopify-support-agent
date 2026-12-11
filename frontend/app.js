@@ -28,6 +28,16 @@ let currentOrder = null;
 let turnHasAvatar = false;
 let insideUsed = false;
 
+const SAVE_KEY = "aurora-chat";
+const SAVE_VERSION = 1;
+const SAVE_LIMIT = 400000;
+let threadId = newThreadId();
+let turns = [];
+let earlierHidden = false;
+let restoring = false;
+let restoredView = false;
+let restoreRun = null;
+
 const PHONE = window.matchMedia("(max-width: 639px)");
 const WIDE = window.matchMedia("(min-width: 1024px)");
 const MORPH = typeof document.startViewTransition === "function";
@@ -200,7 +210,11 @@ function openChat({ focus = true, from = null } = {}) {
     if (!insideUsed && !chatEl.classList.contains("is-touring")) agentMap?.example("change");
   }
   chatEl.classList.add("is-open");
-  ensureWelcome();
+  if (!restoreRun) ensureWelcome();
+  if (fresh && restoredView) {
+    restoredView = false;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
   if (focus && !inputEl.disabled) inputEl.focus({ preventScroll: true });
   else if (fresh) chatEl.focus({ preventScroll: true });
 }
@@ -309,7 +323,7 @@ function markOrder(action, order) {
   cell.textContent = text;
   cell.classList.add("is-changed");
   if (chatEl.open) unseenChanges.add(row);
-  else flashOrder(row);
+  else if (!restoring) flashOrder(row);
 }
 
 function resetOrders() {
@@ -349,7 +363,7 @@ const conversation = createConversation();
 
 const trailEl = $("trail");
 const trail = trailEl && window.TrailMap ? TrailMap.mountTrailMap(trailEl) : null;
-const agentMap = $("agentTrail") && window.TrailMap ? TrailMap.mountTrailMap($("agentTrail")) : null;
+const agentMap = $("agentTrail") && window.TrailMap ? TrailMap.mountTrailMap($("agentTrail"), { compact: true }) : null;
 let trailUsed = false;
 
 function showExample() {
@@ -536,6 +550,9 @@ function clearChat() {
   currentOrder = null;
   turnHasAvatar = false;
   insideUsed = false;
+  turns = [];
+  earlierHidden = false;
+  restoreRun = null;
   logEl.innerHTML = "";
   resetOrders();
   trail?.reset();
@@ -544,8 +561,174 @@ function clearChat() {
 
 function resetChat() {
   clearChat();
+  dropSave();
+  threadId = newThreadId();
+  setLauncher(false);
   renderWelcome();
   inputEl.focus();
+}
+
+/* the saved chat */
+function newThreadId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function chatStore() {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function setLauncher(saved) {
+  $("launcherLabel").textContent = saved ? "Continue chat" : "Ask Aurora";
+}
+
+function dropSave() {
+  try {
+    chatStore()?.removeItem(SAVE_KEY);
+  } catch {
+    return;
+  }
+}
+
+function savedReply(data) {
+  const { session_state: _state, ...rest } = data;
+  return rest;
+}
+
+function saveChat() {
+  const store = chatStore();
+  if (!store || !turns.length || chatEl.classList.contains("is-touring")) return;
+  let kept = turns.map((turn) => ({ text: turn.text, data: savedReply(turn.data) }));
+  while (kept.length) {
+    const trimmed = earlierHidden || kept.length < turns.length;
+    const body = JSON.stringify({ v: SAVE_VERSION, thread: threadId, session_state: sessionState, messages: history, turns: kept, trimmed });
+    if (body.length <= SAVE_LIMIT) {
+      try {
+        store.setItem(SAVE_KEY, body);
+        if (kept.length < turns.length) turns = turns.slice(turns.length - kept.length);
+        earlierHidden = trimmed;
+        setLauncher(true);
+        return;
+      } catch {
+        kept = kept.slice(1);
+        continue;
+      }
+    }
+    kept = kept.slice(1);
+  }
+  dropSave();
+  setLauncher(false);
+}
+
+function validSave(save) {
+  const text = (value) => typeof value === "string" && value.length > 0;
+  return Boolean(
+    save &&
+      save.v === SAVE_VERSION &&
+      typeof save.thread === "string" &&
+      /^[A-Za-z0-9_-]{1,64}$/.test(save.thread) &&
+      (save.session_state === null || typeof save.session_state === "string") &&
+      Array.isArray(save.messages) &&
+      save.messages.length >= 2 &&
+      save.messages.every((m) => m && (m.role === "user" || m.role === "assistant") && text(m.content)) &&
+      Array.isArray(save.turns) &&
+      save.turns.length >= 1 &&
+      save.turns.every((t) => t && text(t.text) && t.data && typeof t.data === "object" && typeof t.data.response === "string"),
+  );
+}
+
+function readSave() {
+  const store = chatStore();
+  let raw = null;
+  try {
+    raw = store?.getItem(SAVE_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const save = JSON.parse(raw);
+    if (validSave(save)) return save;
+  } catch {
+    dropSave();
+    return null;
+  }
+  dropSave();
+  return null;
+}
+
+function showRestored(data) {
+  stopPanelRun();
+  insideUsed = true;
+  trailUsed = true;
+  trail?.play(data, "Your last message", { animate: false });
+  agentMap?.play(data, "Your last message", { animate: false });
+  stepsTitle("last");
+  if (data.trace) $("agentSteps").replaceChildren(...buildTimeline(data));
+  $("agentOrder").replaceChildren(...buildOrderState(currentOrder));
+  const summary = insideSummary(data);
+  setInsideText(summary.strip, summary.now, "shown");
+}
+
+function restoreChat() {
+  const save = readSave();
+  if (!save) {
+    setLauncher(false);
+    return false;
+  }
+  setLauncher(true);
+  if (catalog) return drawSaved(save);
+  const run = Promise.race([loadCatalog(), wait(1500)]).then(() => {
+    if (restoreRun !== run) return;
+    restoreRun = null;
+    if (history.length || chatEl.classList.contains("is-touring")) return;
+    if (!drawSaved(save) && chatEl.open) ensureWelcome();
+  });
+  restoreRun = run;
+  return true;
+}
+
+function drawSaved(save) {
+  clearChat();
+  restoring = true;
+  try {
+    history = save.messages.map((m) => ({ role: m.role, content: m.content }));
+    sessionState = save.session_state;
+    threadId = save.thread;
+    turns = save.turns;
+    earlierHidden = save.trimmed === true;
+    if (earlierHidden) logEl.append(el("p", { class: "chat-note", text: "Earlier messages in this chat are not shown here." }));
+    for (const turn of turns) {
+      addUser(turn.text);
+      if (turn.data.session_reset) {
+        resetOrders();
+        currentOrder = null;
+        addAgentText(RESET_NOTE);
+      }
+      trackOrder(turn.data);
+      addAgent(turn.data);
+    }
+    renderActions(turns[turns.length - 1].data);
+    for (const node of logEl.children) node.classList.add("is-restored");
+    showRestored(turns[turns.length - 1].data);
+  } catch {
+    restoring = false;
+    clearChat();
+    insideIdle();
+    dropSave();
+    threadId = newThreadId();
+    setLauncher(false);
+    return false;
+  } finally {
+    restoring = false;
+  }
+  if (chatEl.open) logEl.scrollTop = logEl.scrollHeight;
+  else restoredView = true;
+  setLauncher(true);
+  return true;
 }
 
 /* messages */
@@ -654,7 +837,7 @@ function addAgentText(text, failed = false, sources = [], into = null) {
   const { clean, ids } = cleanText(text);
   const bubble = el("div", { class: "bubble" });
   const msg = into ? reuseBlock(into, failed ? " msg--failed" : "", bubble) : agentBlock(bubble, failed ? " msg--failed" : "");
-  if (failed || REDUCED_MOTION.matches) linkify(bubble, clean);
+  if (failed || REDUCED_MOTION.matches || restoring) linkify(bubble, clean);
   else {
     const words = streamInto(bubble, clean);
     const wordMs = Math.max(8, Math.min(32, Math.round(900 / Math.max(1, words))));
@@ -696,11 +879,49 @@ function showReplySteps(data, button) {
   if (!WIDE.matches) setInside(true);
 }
 
+const COPY_ICON = '<rect x="8.5" y="8.5" width="11" height="11" rx="2.2" /><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8" />';
+function copyText(text) {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
+  return new Promise((resolve, reject) => {
+    const area = el("textarea", { class: "sr-only", readonly: "", "aria-hidden": "true" });
+    area.value = text;
+    chatMainEl.append(area);
+    area.select();
+    const done = document.execCommand("copy");
+    area.remove();
+    if (done) resolve();
+    else reject(new Error("copy failed"));
+  });
+}
+
+function copyButton(data) {
+  const label = el("span", { text: "Copy" });
+  const more = el("span", { class: "sr-only", text: " reply" });
+  const button = el("button", { class: "msg__copy", type: "button" }, [svg(COPY_ICON), label, more]);
+  const show = (text, state) => {
+    label.textContent = text;
+    more.textContent = state ? "" : " reply";
+    button.dataset.state = state || "";
+    if (state) $("chatNote").textContent = state === "done" ? "Copied the reply." : "The reply was not copied.";
+  };
+  button.addEventListener("click", () => {
+    clearTimeout(button._reset);
+    copyText(cleanText(data.response).clean).then(
+      () => show("Copied", "done"),
+      () => show("Not copied", "failed"),
+    ).finally(() => {
+      button._reset = setTimeout(() => show("Copy", ""), 2000);
+    });
+  });
+  return button;
+}
+
 function metaLine(data) {
   const took = data.latency_s < 0.1 ? "under 0.1s" : `${data.latency_s.toFixed(1)}s`;
   const label = `${INTENT_LABELS[data.intent] || "Answer"}, ${took}`;
   const parts = [el("p", { class: "msg__meta msg__meta--text", text: label })];
-  if (!data.trace) return parts;
+  if (data.response) parts.push(copyButton(data));
+  if (!data.trace) return [el("div", { class: "msg__foot" }, parts)];
   const button = el("button", { class: "msg__meta msg__meta--btn", type: "button", "aria-pressed": "true", "aria-label": `${label}. Show this reply's steps in the panel` }, [
     el("span", { text: label }),
     el("span", { class: "msg__steps", "aria-hidden": "true", text: "Steps" }),
@@ -708,8 +929,8 @@ function metaLine(data) {
   button.disabled = inputEl.disabled;
   button.addEventListener("click", () => showReplySteps(data, button));
   for (const b of logEl.querySelectorAll(".msg__meta--btn")) b.setAttribute("aria-pressed", "false");
-  parts.push(button);
-  return parts;
+  parts.splice(1, 0, button);
+  return [el("div", { class: "msg__foot" }, parts)];
 }
 
 function addAgent(data, live = null) {
@@ -828,7 +1049,7 @@ async function send(text) {
 class StreamUnavailable extends Error {}
 
 async function openStream(signal) {
-  const body = JSON.stringify({ messages: history, session_state: sessionState });
+  const body = JSON.stringify({ messages: history, session_state: sessionState, thread_id: threadId });
   let res;
   try {
     res = await fetch(`${API_STREAM}/chat/stream`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body, signal });
@@ -950,6 +1171,8 @@ async function deliver(text) {
     addAgent(data, live);
     history.push({ role: "assistant", content: data.response });
     renderActions(data);
+    turns.push({ text, data });
+    saveChat();
   } catch (err) {
     stopTyping();
     if (!request.isCurrent()) return;
@@ -1111,5 +1334,6 @@ if (heroEl && "IntersectionObserver" in window) {
 
 renderCart();
 insideIdle();
+restoreChat();
 warmUp();
 (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => onVisible(trailEl, () => setTimeout(showExample, 300)));
