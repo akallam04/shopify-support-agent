@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - name: Ask the live demo one question
+      - name: Ask the live demo one question, as a reply and as a stream
         run: python scripts/check_live_demo.py
