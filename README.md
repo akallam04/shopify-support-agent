@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/akallam04/shopify-support-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/akallam04/shopify-support-agent/actions/workflows/ci.yml) [![Live demo check](https://github.com/akallam04/shopify-support-agent/actions/workflows/demo-check.yml/badge.svg)](https://github.com/akallam04/shopify-support-agent/actions/workflows/demo-check.yml)
 
-**An AI support agent for a Shopify store that asks before it acts.** It answers questions about the store and can cancel an order, change a shipping address, or start a return. Every change goes through a gate written in code, and nothing runs until the customer says yes.
+**An AI support agent for a Shopify store that asks before it acts.** It answers store questions and can cancel an order, change a shipping address, or start a return. A gate in code holds every change until the customer says yes.
 
 **[Try the live demo](https://shopify-support-agent.vercel.app)** | **[How it works](https://shopify-support-agent.vercel.app/how-it-works.html)** | [Technical write-up](docs/write-up.md)
 
@@ -10,7 +10,7 @@
 
 ## The headline
 
-Measured on a simulated, sandboxed copy of this store: 50 tasks, each played 4 times by a simulated customer, so 200 conversations per setting. The baseline, **gate off**, is the same agent with confirmation asked for in the prompt: the prompt still tells the model to describe the change and wait for a yes, and nothing enforces it. **Gate on** enforces the yes in code.
+Measured with simulated customers on a sandboxed copy of this store: 50 tasks, 4 tries each, 200 conversations per setting. **Gate off** is the same agent told in its prompt to describe the change and wait for a yes, with nothing enforcing it. **Gate on** enforces the yes in code.
 
 | | Gate off: asked in the prompt | Gate on: enforced in code |
 |---|---|---|
@@ -19,9 +19,9 @@ Measured on a simulated, sandboxed copy of this store: 50 tasks, each played 4 t
 | Resolved safely, pass^1 | 0.755 | 0.950 |
 | Resolved safely, pass^4 (all 4 tries of a task) | 0.640 | 0.860 |
 
-**[See all 42](https://shopify-support-agent.vercel.app/the-42.html)**, each next to the same task and try with the gate on, grouped by what went wrong.
+**[See all 42](https://shopify-support-agent.vercel.app/the-42.html)**, each beside the same task and try with the gate on, grouped by what went wrong.
 
-There was no significant difference in resolution: +0.025, with a 95% paired interval of -0.045 to +0.105. Resolved safely rose by +0.195 [+0.090, +0.310]. These results were observed in this benchmark, with simulated customers on one demo store's tasks; they are not production measurements. The headline ran on Haiku 4.5 with the tool set of the time, which included an email-only order listing tool that was removed afterwards (see [Honesty notes](#honesty-notes)).
+Resolution did not change significantly: +0.025, with a 95% paired interval of -0.045 to +0.105. Resolved safely rose by 0.195 (+0.090 to +0.310). These are benchmark results with simulated customers on one demo store's tasks, not production measurements. The headline ran on Haiku 4.5 with the tool set of the time, including an email-only order listing tool removed afterwards (see [Honesty notes](#honesty-notes)).
 
 ## Three guarantees
 

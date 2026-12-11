@@ -251,3 +251,63 @@ only the panel's step list, the line under each reply on a laptop, the phone con
 reply, and the tour changed.
 
 Checked with all 60 browser tests and the UI audit at seven sizes, which found no problems.
+
+## Seventh round
+
+A page for the 42, a chat that comes back after a reload, a Copy button, larger map text, link
+previews made from the real site, and Safari.
+
+- **The 42.** A new page, [The 42](https://shopify-support-agent.vercel.app/the-42.html), shows
+  every simulated conversation where the agent, asked only in its prompt to wait for a yes, made a
+  change the customer never agreed to. Each one sits next to the same task and try with the gate
+  on, turn by turn, with the turn where the change ran and the turn where the gate held it marked.
+  They are grouped by what went wrong: a reason taken as a yes (24), a change and then a no (8), an
+  email taken as a yes (7), and another answer taken as a yes (3). The home page, How it works, the
+  README, and both footers link to it.
+- **A chat that comes back.** After each reply the chat is saved in the browser tab: the messages,
+  the replies as they were shown, and the session, so an open card stays open. A reload shows the
+  chat again without sending anything and without playing the animations again. Nothing opens by
+  itself; the Ask Aurora button reads Continue chat, and opening it shows the last reply with its
+  steps in the panel. New chat clears the saved chat, the tour never saves, and a saved chat that
+  is unreadable or from an older version is ignored. A very long chat drops its oldest turns to fit
+  and says so at the top.
+- **Copy.** Each reply has a Copy button that copies its text and changes to Copied for two
+  seconds. It works with a click, Enter, or Space, and a screen reader hears "Copied the reply."
+- **Map text.** On most laptops the panel drew its map 230 pixels wide, so the step names were
+  about 9 pixels tall. The panel now uses a compact layout and sizes the text for the width it is
+  drawn at, so step names are at least 11 pixels and times at least 10 at every desktop size from
+  1024 by 600 to 1920 by 1080, while the agent works and after. The How it works map at 1024 pixels
+  wide had 10.8-pixel names and is fixed the same way.
+- **Link previews.** The image shown when a link to the site is shared was a hand-made mock.
+  `scripts/make_og.py` now builds it from the real site with recorded replies: the chat with an
+  order card and the agent's map waiting at the gate, beside the headline and the result. The 42
+  has its own image with one pair side by side. Every page has its title, description, address,
+  image, image text, and Twitter tags, and a canonical link.
+- **Safari.** The browser tests now run in WebKit, the engine behind Safari, as well as Chromium,
+  on every push and locally. That found one real bug: on phones, the long text in How it works'
+  step picker made the page about 500 pixels wide in WebKit, so it scrolled sideways. The picker
+  now cuts its text short with an ellipsis. The other WebKit failures came from the tests: Safari
+  moves Tab only between text fields by default, so the keyboard test presses Option+Tab there,
+  and one test measured the 42 page while it was still scrolling to a linked pair.
+- **A failure that came and went.** Last round one browser test failed once, waiting for the
+  chat's welcome after a click on Ask Aurora, and this round the UI audit failed the same way. The
+  cause was the local server the tests use: Python's default listen backlog is 5 connections, and
+  on macOS the connections past it are reset. When a reset hit one of the page's scripts, the page
+  loaded without it and Ask Aurora did nothing. Loading the page in 12 browser tabs at once showed
+  it every time, with hundreds of requests reset; with a backlog of 128 none were. The browser
+  tests, the UI audit, and the scripts that record the GIF and the link previews now share one
+  local server with that backlog, and a unit test checks that a burst of 40 connections all get an
+  answer.
+- **Tests.** New browser tests check the saved chat (a reload that sends nothing, going on with the
+  same session and an open card, New chat, the tour, five kinds of bad saved data, a reset after a
+  reload, trimming, Copy by click and keyboard, phones, product pictures, and a slow catalog) and
+  the map text at seven desktop sizes. A unit test checks every page's share tags and that each
+  image is in the site at 1200 by 630. The UI audit adds the saved chat and the Copy button.
+
+Compared with screenshots taken before this round at 1440, 1366, 1024, 390, and 320 pixels wide,
+only the panel map (larger text, and shorter on phones, so the step list starts higher), the Copy
+button under each reply, and the links to the 42 on the home page, in How it works, and in both
+footers changed, besides the new page and the saved chat states.
+
+Checked with the 98 browser tests in Chromium and the same 98 in WebKit, where the one test that
+reads the clipboard back is skipped, and the UI audit at seven sizes, which found no problems.
