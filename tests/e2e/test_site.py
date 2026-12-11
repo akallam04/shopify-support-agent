@@ -140,6 +140,7 @@ def test_the_phone_layout_fills_the_screen_without_sideways_scrolling(browser: A
     card_box = card.bounding_box()
     assert card_box["x"] >= 0 and card_box["x"] + card_box["width"] <= 375
     assert page.evaluate("document.querySelector('#chat').scrollTop") == 0
+    page.wait_for_function("() => document.querySelector('#chat').getAnimations().every((a) => a.playState === 'finished')", polling=100)
     assert page.locator(".chat__head").bounding_box()["y"] == 0
     assert page.evaluate("document.documentElement.scrollWidth") <= 375
     assert page.evaluate("document.querySelector('#log').scrollWidth <= document.querySelector('#log').clientWidth")
