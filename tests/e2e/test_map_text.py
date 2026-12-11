@@ -31,11 +31,20 @@ MEASURE = """(figure) => {
     clashes,
   };
 }"""
+AT_REPLY = """(figure) => {
+  const svg = document.querySelector(`${figure} .trail__svg`);
+  const hiker = svg && svg.querySelector('.trail__hiker');
+  const reply = svg && svg.querySelector('.trail__plate[data-node="reply"]');
+  return Boolean(hiker && reply) && hiker.classList.contains('is-resting') && hiker.getAttribute('transform') === reply.getAttribute('transform');
+}"""
 
 
-def readable(page: Any, figure: str, where: str) -> dict[str, Any]:
-    page.wait_for_function("(f) => { const s = document.querySelector(`${f} .trail__svg`); return s && s.getBoundingClientRect().width > 0; }", arg=figure)
-    page.wait_for_timeout(600)
+def readable(page: Any, figure: str, where: str, settled: str | None = None) -> dict[str, Any]:
+    if settled:
+        page.wait_for_function(settled, arg=figure, polling=100, timeout=5000)
+    else:
+        page.wait_for_function("(f) => { const s = document.querySelector(`${f} .trail__svg`); return s && s.getBoundingClientRect().width > 0; }", arg=figure)
+        page.wait_for_timeout(600)
     found = page.evaluate(MEASURE, figure)
     assert found["label"] >= 11, f"{where}: labels at {found['label']:.1f}px"
     assert found["time"] >= 10, f"{where}: times at {found['time']:.1f}px"
@@ -60,7 +69,7 @@ def test_map_text_stays_readable_at_every_desktop_size(browser: Any, site: str, 
     readable(page, "#agentTrail", f"live panel map at {width}x{height}")
     release(key)
     expect(page.locator("#chat")).to_have_attribute("data-inside", "shown")
-    after = readable(page, "#agentTrail", f"panel map after a reply at {width}x{height}")
+    after = readable(page, "#agentTrail", f"panel map after a reply at {width}x{height}", settled=AT_REPLY)
     assert after["timed"] >= 2
     page.goto(f"{site}/how-it-works.html")
     readable(page, "[data-trail-map]", f"How it works map at {width}x{height}")
