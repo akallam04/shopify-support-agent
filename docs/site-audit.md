@@ -198,3 +198,56 @@ The assistant moves out of the sidebar and becomes the main thing on the page.
   fits the screen.
 
 Checked with all 51 browser tests and the UI audit at seven sizes, which found no problems.
+
+## Sixth round
+
+The agent panel now shows the agent's steps while it works, not only after the reply.
+
+- **Live steps.** Each message goes to the event stream first (Live steps in the main README). The
+  map lights each step as it starts and the current sign pulses. The step list grows as the steps
+  run, each with a timer, and a tool call shows "Waiting for the result" until its result arrives.
+  The heading reads "Steps as they run", then "Steps of the last reply". On a laptop the map stays
+  pinned at the top of the panel while the steps run, and gets smaller on short screens so the
+  steps still fit. The gate turns amber and ticks off its checks one by one before the confirmation
+  card shows.
+- **The chat while it works.** In place of the three dots, the chat says what the agent is doing,
+  such as "Working out what you need" or "Looking up order #1022", next to a small pulsing dot. An
+  order lookup's card shows as soon as the store answers, about a second before the reply, and the
+  reply fills in under it. When the reply asks for a yes, the confirmation card takes the order
+  card's place.
+- **When the stream fails.** If the stream cannot start, the message goes to `/chat` and the steps
+  show when the reply arrives. If it breaks partway, the chat shows the error and Try again. New
+  chat drops the rest of a stream that is still arriving, so a late reply never lands in the new
+  chat.
+- **Earlier replies.** On a laptop, the line under each reply, its kind and time, is now a button
+  with a Steps tag that shows that reply's steps in the panel under "Steps of an earlier reply".
+  Tablets and phones keep the step rail under each reply.
+- **Plainer step names.** The map, the rail, and the panel use the same names. "Look up" became
+  "Order tools", "Retrieve", or "Handoff", whichever ran, and "Sources" became "Source check". Every
+  gate step the backend records reads as plain words, including a change the customer asked for
+  directly, the item's condition, and a new address with missing parts. A step the panel does not
+  know shows its name in words.
+- **Phones.** A real tap on a starter could scroll the whole console up by about 500 pixels,
+  leaving the header off screen. The console now clips its overflow, which cannot scroll, and the
+  UI audit fails if the console has any scroll offset. After a failed reply the strip read "Inside
+  the agentNo steps"; it now says the reply did not come through. Suggested replies show their hover
+  style only on devices that can hover, so a tapped one no longer stays highlighted.
+- **Motion.** The walk on the map, the pulse on the current sign, the rows rising in, the gate's
+  ticks, and the timers are all off for reduced motion. The steps still appear as they arrive.
+- **The tour.** The tour's panel replays its recorded replies through the same code, so its steps
+  fill in the same way. Its chat stays as recorded.
+- **Tests.** The browser tests serve two streams recorded from the deployed API and can hold a
+  stream at any event or cut it there. New tests check that the steps light in order and the order
+  card comes before the text, that the gate turns amber and ticks its checks before the
+  confirmation card, that New chat drops the rest of a stream, that a stream that never starts falls
+  back to `/chat`, that one that breaks shows the error and Try again, the reduced motion view, the
+  tablet button and phone strip naming the live step, and the line under each reply on a laptop.
+  Unit tests check the event reader and that every gate step the backend records reads as plain
+  words. The UI audit adds a reply and the panel held partway through a run, and the daily live demo
+  check asks through the stream too.
+
+Compared with screenshots taken before this round at 1440, 1366, 1024, 390, and 320 pixels wide,
+only the panel's step list, the line under each reply on a laptop, the phone console after a failed
+reply, and the tour changed.
+
+Checked with all 60 browser tests and the UI audit at seven sizes, which found no problems.

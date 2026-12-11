@@ -178,6 +178,20 @@ curl -N -X POST <stream-base>/chat/stream -H "Content-Type: application/json" \
   -d '{"messages":[{"role":"user","content":"Do you ship to Canada?"}]}'
 ```
 
+Timed this way from a laptop on December 10, 2026, with the stream function warm. Each time counts from sending the request.
+
+| Event | Order lookup, #1001 | Cancel that waits for a yes, #1023 |
+| --- | --- | --- |
+| `RUN_STARTED` | 0.26s | 0.26s |
+| `STEP_FINISHED` for route | 1.66s | 2.20s |
+| `TOOL_CALL_RESULT` for get_order_status | 1.67s | 2.21s |
+| `STEP_FINISHED` for order_tools | 2.72s | 3.11s |
+| `CUSTOM` gate | | 3.12s |
+| `TEXT_MESSAGE_CONTENT` | 2.74s | 3.12s |
+| `RUN_FINISHED` | 2.74s | 3.17s |
+
+The first event arrives in about a quarter of a second, and each step arrives as it finishes. The order lookup's result comes about a second before the reply text, which is when the site shows the order card.
+
 At demo traffic the REST API stays inside API Gateway's free tier (1 million calls a month for the first 12 months), and the second function and its schedule inside the Lambda and Scheduler free tiers.
 
 ## Frontend deploy (Vercel)

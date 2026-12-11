@@ -5,9 +5,12 @@
 
 Writes frontend/data/tour.json (the conversation the 60-second tour replays), docs/demo.gif (that
 same conversation played on the local site at 1440 by 900 and saved at 1080 by 675: the request typed
-into the Ask box on the home page, the assistant console opening from it, and the agent panel beside
-the chat walking each reply's path and listing its steps), and docs/demo.json (which release and
-date the GIF shows). The session token is dropped, since neither the tour nor the GIF sends it.
+into the Ask box on the home page, the assistant console opening from it, and each reply arriving as
+a live event stream, so the agent panel beside the chat lights each step as it runs, the order card
+shows before the reply, and the gate holds the change), and docs/demo.json (which release and date
+the GIF shows). The local site builds each reply's events with the page's own live.js and sends them
+at the step times recorded in the reply. The session token is dropped, since neither the tour nor the
+GIF sends it.
 """
 
 import argparse
@@ -16,6 +19,7 @@ import io
 import json
 import re
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -25,7 +29,7 @@ from typing import Any
 
 import httpx
 from PIL import Image
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Page, sync_playwright
 
 FRONTEND = Path("frontend")
 TOUR = FRONTEND / "data" / "tour.json"
@@ -38,10 +42,10 @@ SAYS = (
 )
 VIEW = {"width": 1440, "height": 900}
 SAVED = (1080, 675)
-WALK_MS = 3400
-WALK_STEP_MS = 230
-THINK_STEP_MS = 350
-REPLY_DELAY_MS = 1400
+RUN_STEP_MS = 60
+ACCENTS = ("#2fd0a8", "#14a37f", "#8ee6cd", "#f2c46d", "#3b8fe0")
+SWATCH_H = 40
+SETTLE_MS = 1300
 CURSOR_CSS = """
 #demo-cursor { position: fixed; z-index: 9999; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid #fff;
   border-radius: 50%; background: rgba(19, 32, 42, 0.35); box-shadow: 0 4px 14px rgba(19, 32, 42, 0.35); pointer-events: none;
@@ -67,9 +71,28 @@ def record(api: str) -> dict[str, Any]:
     return {"recorded_on": f"{now:%B} {now.day}, {now.year}", "release": turns[0]["response"]["release"], "turns": turns}
 
 
+STREAM: dict[str, list[dict[str, Any]]] = {"events": []}
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args: Any) -> None:
         pass
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        events, STREAM["events"] = STREAM["events"], []
+        if self.path != "/chat/stream" or not events:
+            self.send_error(501)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        last = 0.0
+        for item in events:
+            time.sleep(max(0.0, item["at"] - last) / 1000)
+            last = item["at"]
+            self.wfile.write(f"data: {json.dumps(item['event'])}\n\n".encode())
+            self.wfile.flush()
 
 
 @contextmanager
@@ -98,11 +121,24 @@ class Frames:
             self.page.wait_for_timeout(step_ms)
             self.grab(step_ms)
 
+    def film(self, selector: str, step_ms: int = 120, limit_ms: int = 20000) -> None:
+        started = last = time.monotonic()
+        self.grab(step_ms)
+        while not self.page.locator(selector).count() and time.monotonic() - started < limit_ms / 1000:
+            self.page.wait_for_timeout(step_ms)
+            now = time.monotonic()
+            self.durations[-1] = round((now - last) * 1000)
+            last = now
+            self.grab(step_ms)
+
     def save(self, path: Path) -> None:
         keys = self.images[:: max(1, len(self.images) // 8)]
-        strip = Image.new("RGB", (SAVED[0], SAVED[1] * len(keys)))
+        band = SAVED[1] * len(keys)
+        strip = Image.new("RGB", (SAVED[0], band + SWATCH_H * len(ACCENTS)))
         for i, img in enumerate(keys):
             strip.paste(img, (0, i * SAVED[1]))
+        for i, color in enumerate(ACCENTS):
+            strip.paste(color, (0, band + i * SWATCH_H, SAVED[0], band + (i + 1) * SWATCH_H))
         palette = strip.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
         frames = [img.quantize(palette=palette, dither=Image.Dither.NONE) for img in self.images]
         frames[0].save(path, save_all=True, append_images=frames[1:], duration=self.durations, loop=0, optimize=False, disposal=1)
@@ -129,20 +165,17 @@ def tap(page: Page, frames: Frames, selector: str) -> None:
     page.locator(selector).first.click()
 
 
+def queue_reply(page: Page, response: dict[str, Any]) -> None:
+    STREAM["events"] = page.evaluate("(data) => Live.eventsFromReply(data)", response)
+
+
 def record_gif(conversation: dict[str, Any]) -> int:
     turns = conversation["turns"]
-    held: list[Route] = []
-
-    def reply() -> None:
-        route = held.pop()
-        said = [m for m in route.request.post_data_json["messages"] if m["role"] == "user"]
-        route.fulfill(json=turns[len(said) - 1]["response"])
-
     with serve() as site, sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_context(viewport=VIEW, device_scale_factor=2, reduced_motion="no-preference").new_page()
         page.route("**/health", lambda route: route.fulfill(json={"status": "ok", "release": conversation["release"]}))
-        page.route("**/chat", lambda route: held.append(route))
+        page.route("**/chat", lambda route: route.abort())
         page.goto(site)
         page.evaluate("document.fonts.ready.then(() => true)")
         page.wait_for_timeout(2400)
@@ -156,18 +189,15 @@ def record_gif(conversation: dict[str, Any]) -> int:
             page.locator("#askInput").press_sequentially(said[start : start + TYPE_CHUNK])
             frames.grab(90)
         frames.grab(600)
+        queue_reply(page, turns[0]["response"])
         page.locator("#askInput").press("Enter")
-        frames.run(600, 150)
-        frames.run(REPLY_DELAY_MS, THINK_STEP_MS)
-        reply()
-        page.locator(".confirm").first.wait_for()
-        frames.run(WALK_MS, WALK_STEP_MS)
+        frames.film(".confirm", RUN_STEP_MS)
+        frames.run(SETTLE_MS, 260)
         frames.grab(2200)
+        queue_reply(page, turns[1]["response"])
         tap(page, frames, ".confirm__actions .btn--primary")
-        frames.run(REPLY_DELAY_MS, THINK_STEP_MS)
-        reply()
-        page.locator(".outcome--done").wait_for()
-        frames.run(WALK_MS - 400, WALK_STEP_MS)
+        frames.film(".outcome--done", RUN_STEP_MS)
+        frames.run(SETTLE_MS, 260)
         frames.grab(2200)
         page.locator("#agentBody").evaluate(SHOW_STEPS)
         frames.run(840)
