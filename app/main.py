@@ -31,6 +31,7 @@ RESTING_MESSAGE = "The demo is resting right now. Please try again later."
 SESSION_LIMIT_MESSAGE = "This demo chat has reached its limit. Start a new conversation to keep going."
 TOO_LONG_MESSAGE = "This conversation is too long for the demo. Start a new conversation to keep going."
 INTERNAL_MESSAGE = "Sorry, something went wrong on our side. Please try again in a moment."
+KEEP_ALIVE_SECONDS = 0.5
 
 
 class ChatMessage(BaseModel):
@@ -242,7 +243,7 @@ def create_app(graph: Any = None, tools: ShopifyTools | None = None, sandbox: Sa
                 if closed_early:
                     log_event(**log, status=499, error="client_closed")
 
-        return StreamingResponse(events(), media_type=agui.CONTENT_TYPE, headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        return StreamingResponse(agui.with_keep_alive(events(), KEEP_ALIVE_SECONDS), media_type=agui.CONTENT_TYPE, headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     if FRONTEND_DIR.is_dir():
         # mounted last so /health and /chat win, html=True serves index.html at /

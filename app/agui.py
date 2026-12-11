@@ -1,6 +1,8 @@
 """Turns the graph's live events and the finished turn into AG-UI protocol events."""
 
+import asyncio
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 from ag_ui.core import (
@@ -23,10 +25,39 @@ from ag_ui.encoder import EventEncoder
 
 ENCODER = EventEncoder()
 CONTENT_TYPE = ENCODER.get_content_type()
+KEEP_ALIVE = ": keep-alive\n\n"
 
 
 def encode(event: BaseEvent) -> str:
     return ENCODER.encode(event)
+
+
+async def with_keep_alive(chunks: AsyncIterator[str], every: float) -> AsyncIterator[str]:
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            async for chunk in chunks:
+                queue.put_nowait(chunk)
+        finally:
+            queue.put_nowait(None)
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                async with asyncio.timeout(every):
+                    chunk = await queue.get()
+            except TimeoutError:
+                yield KEEP_ALIVE
+                continue
+            if chunk is None:
+                break
+            yield chunk
+        await task
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 def run_started(thread_id: str, run_id: str) -> BaseEvent:

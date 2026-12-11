@@ -1,13 +1,16 @@
+import asyncio
 import json
+from collections.abc import AsyncIterator
 from dataclasses import asdict
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import live
+from app import agui, live
 from app.main import RESTING_MESSAGE
 from app.session import Session, issue, verify
 from tests.test_sandbox_api import CANCEL, KEY, MAYA, ROUTE, Down, Scripted, client_for, post
@@ -216,3 +219,102 @@ def test_the_live_helper_does_nothing_outside_a_streamed_run() -> None:
     live.gate_ran({}, {}, "cancel_order")
     live.source_checked("passed", [])
     assert live.tool_started("get_order_status", {"email": MAYA}).startswith("call_")
+
+
+async def chunks(*items: Any) -> AsyncIterator[str]:
+    for item in items:
+        if isinstance(item, float):
+            await asyncio.sleep(item)
+        elif isinstance(item, Exception):
+            raise item
+        else:
+            yield item
+
+
+def collect(source: AsyncIterator[str], every: float) -> list[str]:
+    async def run() -> list[str]:
+        return [chunk async for chunk in agui.with_keep_alive(source, every)]
+
+    return asyncio.run(run())
+
+
+def test_a_quiet_stream_gets_keep_alive_lines_and_keeps_its_events_in_order() -> None:
+    out = collect(chunks("a", 0.2, "b", 0.2, "c"), 0.01)
+    assert [chunk for chunk in out if chunk != agui.KEEP_ALIVE] == ["a", "b", "c"]
+    assert out[-1] == "c"
+    assert out.index("b") - out.index("a") > 1 and out.index("c") - out.index("b") > 1
+
+
+def test_a_stream_without_pauses_gets_no_keep_alive() -> None:
+    assert collect(chunks("a", "b", "c"), 1.0) == ["a", "b", "c"]
+
+
+def test_an_error_in_the_stream_comes_through_after_the_earlier_chunks() -> None:
+    got: list[str] = []
+
+    async def run() -> None:
+        async for chunk in agui.with_keep_alive(chunks("a", ValueError("boom")), 1.0):
+            got.append(chunk)
+
+    with pytest.raises(ValueError, match="boom"):
+        asyncio.run(run())
+    assert got == ["a"]
+
+
+def slow_run(cleaned: list[str]) -> AsyncIterator[str]:
+    async def run() -> AsyncIterator[str]:
+        try:
+            yield "a"
+            await asyncio.sleep(10)
+            yield "b"
+        finally:
+            cleaned.append("cleaned")
+
+    return run()
+
+
+def test_closing_the_stream_early_stops_the_run_and_lets_it_clean_up() -> None:
+    cleaned: list[str] = []
+
+    async def run() -> str:
+        stream = agui.with_keep_alive(slow_run(cleaned), 1.0)
+        first = await anext(stream)
+        await stream.aclose()
+        return first
+
+    assert asyncio.run(run()) == "a" and cleaned == ["cleaned"]
+
+
+def test_a_dropped_client_cancels_the_run_and_lets_it_clean_up() -> None:
+    cleaned: list[str] = []
+    got: list[str] = []
+
+    async def run() -> None:
+        async def consume() -> None:
+            async for chunk in agui.with_keep_alive(slow_run(cleaned), 1.0):
+                got.append(chunk)
+
+        task = asyncio.create_task(consume())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    assert got == ["a"] and cleaned == ["cleaned"]
+
+
+class Slow(Scripted):
+    async def create(self, **kwargs: Any) -> SimpleNamespace:
+        await asyncio.sleep(0.2)
+        return await super().create(**kwargs)
+
+
+def test_a_slow_step_sends_keep_alive_comments_and_the_same_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, quick = streamed(cancel_script(), ASK)
+    monkeypatch.setattr("app.main.KEEP_ALIVE_SECONDS", 0.01)
+    resp, slow = streamed(Slow(cancel_script().script), ASK)
+    blocks = resp.text.split("\n\n")[:-1]
+    assert agui.KEEP_ALIVE.strip() in blocks
+    assert all(block == agui.KEEP_ALIVE.strip() or block.startswith("data: ") for block in blocks)
+    assert kinds(slow) == kinds(quick)

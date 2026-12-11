@@ -9,6 +9,8 @@ from urllib.parse import parse_qs
 FRONTEND = Path("frontend")
 STREAMS = json.loads(Path("tests/e2e/streams.json").read_text())["streams"]
 HOLDS: dict[str, threading.Event] = {}
+KEEP_ALIVE = b": keep-alive\n\n"
+KEEP_ALIVE_SECONDS = 0.5
 
 
 def event_key(event: dict[str, Any]) -> str:
@@ -41,7 +43,12 @@ class QuietHandler(SimpleHTTPRequestHandler):
                 if plan.get("cut") == key:
                     return
                 if plan.get("hold") == key:
-                    HOLDS.setdefault(plan["key"], threading.Event()).wait(20)
+                    hold = HOLDS.setdefault(plan["key"], threading.Event())
+                    for _ in range(int(20 / KEEP_ALIVE_SECONDS)):
+                        if hold.wait(KEEP_ALIVE_SECONDS):
+                            break
+                        self.wfile.write(KEEP_ALIVE)
+                        self.wfile.flush()
                 time.sleep(float(plan.get("gap", "0.03")))
                 self.wfile.write(f"data: {json.dumps(item['event'])}\n\n".encode())
                 self.wfile.flush()
