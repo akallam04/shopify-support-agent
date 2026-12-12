@@ -577,13 +577,13 @@
   }
  },
  "latency": {
-  "run": "evals/results/scenarios/20261210-202138_release-refresh.json",
-  "measured_on": "December 10, 2026",
+  "run": "evals/results/scenarios/20261211-202538_release-refresh.json",
+  "measured_on": "December 11, 2026",
   "model_replies": 9,
-  "model_median_s": 1.8,
-  "model_min_s": 1.6,
-  "model_max_s": 2.9,
-  "instant_max_s": 0.03
+  "model_median_s": 1.9,
+  "model_min_s": 1.4,
+  "model_max_s": 4.2,
+  "instant_max_s": 0.05
  },
  "catalog": {
   "products": 15

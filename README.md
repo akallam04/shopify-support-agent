@@ -30,16 +30,16 @@ Resolution did not change significantly: +0.025, with a 95% paired interval of -
 3. **Facts come from the store.** Amounts, dates, order numbers, and tracking numbers in a reply are checked against store data or the cited policy. Code: [`app/agent/nodes/verify.py`](app/agent/nodes/verify.py).
 
 <!-- live-config:start -->
-> **What's live now**, read from the deployed API on December 10, 2026
+> **What's live now**, read from the deployed API on December 11, 2026
 >
 > - **Model:** Claude Haiku 5.5 for routing and answers, thinking off
 > - **Gate:** on, confirmation on, reflection off; write actions on
-> - **Release:** `00f0c0bb656a` from commit `ecb5020`
+> - **Release:** `a98d53c2e6d8` from commit `c40d931`
 <!-- live-config:end -->
 
 In the public demo, write actions change only the visitor's private sandbox copy of the store.
 
-A reply the model writes took 1.6 to 2.9 seconds (median 1.8s over 9 replies) when the scenario check ran on the live demo on December 10, 2026; a yes that runs a change comes back at once.
+A reply the model writes took 1.4 to 4.2 seconds (median 1.9s over 9 replies) when the scenario check ran on the live demo on December 11, 2026; a yes that runs a change comes back at once.
 
 **Stack:** Python, LangGraph, FastAPI, Claude Haiku 5.5 with thinking off (Haiku 4.5 in the headline runs), a self-built MCP server over the Shopify Admin GraphQL API, Chroma, AWS Lambda, and a vanilla JavaScript site on Vercel. Tested with a tau-bench-style simulator (Qwen 3.8 Flash as the customer, Claude Sonnet 5.5 as the judge).
 

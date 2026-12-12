@@ -1,6 +1,6 @@
 {
- "release": "00f0c0bb656a",
- "git_sha": "ecb50208d866",
+ "release": "a98d53c2e6d8",
+ "git_sha": "c40d93190e7a",
  "prompts": "cddacf56232c",
  "knowledge": "e948ba6116ae",
  "models": {
@@ -14,5 +14,5 @@
   "reflection": false,
   "confirmation": true
  },
- "checked_on": "December 10, 2026"
+ "checked_on": "December 11, 2026"
 }
